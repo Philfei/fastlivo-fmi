@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package mercuryslam.proto;
+import "Common.proto";
+
+message LivoxCustomPoint {
+  uint32 offset_time = 1;      // offset time relative to the base time
+  float x = 2;                 // X axis, unit: m
+  float y = 3;                 // Y axis, unit: m
+  float z = 4;                 // Z axis, unit: m
+  uint32 reflectivity = 5;     // reflectivity, 0~255
+  uint32 tag = 6;              // livox tag
+  uint32 line = 7;             // laser number in lidar
+}
+
+
+message LivoxCustomMsg {
+
+  Header header = 1;
+  uint64 timebase = 2;
+  uint32 point_num = 3;
+  uint32 lidar_id = 4;
+  bytes rsvd = 5;                        // use bytes for reserved use
+  repeated LivoxCustomPoint points = 6;       // array of points
+}

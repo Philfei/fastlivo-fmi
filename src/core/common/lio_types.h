@@ -1,0 +1,143 @@
+#ifndef LIO_TYPES_H_
+#define LIO_TYPES_H_
+
+#include "data_types.h"
+
+#include <unordered_map>
+
+namespace Feyman_lio {
+
+#define VOXELMAP_HASH_P 116101
+#define VOXELMAP_MAX_N 10000000000
+
+
+class VOXEL_LOC
+{
+public:
+    int64_t x, y, z;
+
+    VOXEL_LOC(int64_t vx = 0, int64_t vy = 0, int64_t vz = 0) : x(vx), y(vy), z(vz) {}
+
+    bool operator==(const VOXEL_LOC &other) const { 
+        return (x == other.x && y == other.y && z == other.z); 
+    }
+};
+
+struct Pose6D {
+    /*** the preintegrated Lidar states at the time of IMU measurements in a frame ***/
+    double offset_time; // the offset time of IMU measurement w.r.t the first lidar point
+    double acc[3];      // the preintegrated total acceleration (global frame) at the Lidar origin
+    double gyr[3];      // the unbiased angular velocity (body frame) at the Lidar origin
+    double vel[3];      // the preintegrated velocity (global frame) at the Lidar origin
+    double pos[3];      // the preintegrated position (global frame) at the Lidar origin
+    double rot[9];      // the preintegrated rotation (global frame) at the Lidar origin
+
+    template <typename T>
+    static Pose6D set_pose6d(const double t, const Eigen::Matrix<T, 3, 1> &a, 
+                             const Eigen::Matrix<T, 3, 1> &g, const Eigen::Matrix<T, 3, 1> &v, 
+                             const Eigen::Matrix<T, 3, 1> &p, const Eigen::Matrix<T, 3, 3> &R)    
+    {
+        Pose6D rot_kp;
+        rot_kp.offset_time = t;
+        for (int i = 0; i < 3; i++)
+        {
+            rot_kp.acc[i] = a(i);
+            rot_kp.gyr[i] = g(i);
+            rot_kp.vel[i] = v(i);
+            rot_kp.pos[i] = p(i);
+            for (int j = 0; j < 3; j++)
+            rot_kp.rot[i * 3 + j] = R(i, j);
+        }
+        return std::move(rot_kp);
+    }
+};
+
+
+struct pointWithVar
+{
+    V3D point_b;     // point in the lidar body frame
+    V3D point_i;     // point in the imu body frame
+    V3D point_w;     // point in the world frame
+    M3D var_nostate; // the var removed the state covarience
+    M3D body_var;
+    M3D var;
+    M3D point_crossmat;
+    V3D normal;
+
+    pointWithVar()
+    {
+        var_nostate = M3D::Zero();
+        var = M3D::Zero();
+        body_var = M3D::Zero();
+        point_crossmat = M3D::Zero();
+        point_b = V3D::Zero();
+        point_i = V3D::Zero();
+        point_w = V3D::Zero();
+        normal = V3D::Zero();
+    };
+};
+
+struct PointToPlane
+{
+    V3D point_b_;
+    V3D point_w_;
+    V3D normal_;
+    V3D center_;
+    M6D plane_var_;
+    M3D body_cov_;
+    int layer_;
+    double d_;
+    double eigen_value_;
+    bool is_valid_;
+    float dis_to_plane_;
+};
+
+struct VoxelPlane
+{
+    V3D center_;
+    V3D normal_;
+    V3D y_normal_;
+    V3D x_normal_;
+    M3D covariance_;
+    M6D plane_var_;
+    float radius_ = 0;
+    float min_eigen_value_ = 1;
+    float mid_eigen_value_ = 1;
+    float max_eigen_value_ = 1;
+    float d_ = 0;
+    int points_size_ = 0;
+    bool is_plane_ = false;
+    bool is_init_ = false;
+    int id_ = 0;
+    bool is_update_ = false;
+    VoxelPlane()
+    {
+        plane_var_ = M6D::Zero();
+        covariance_ = M3D::Zero();
+        center_ = V3D::Zero();
+        normal_ = V3D::Zero();
+    }
+};
+
+typedef std::vector<pointWithVar> pointWithVarList;
+typedef std::vector<PointToPlane> PointToPlaneList;
+typedef std::vector<VoxelPlane> VoxelPlaneList;
+
+
+} // namespace Feyman_lio
+
+// Hash value
+namespace std
+{
+template <> struct hash<Feyman_lio::VOXEL_LOC>
+{
+    int64_t operator()(const Feyman_lio::VOXEL_LOC &s) const
+    {
+        using std::hash;
+        using std::size_t;
+        return ((((s.z) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.y)) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.x);
+    }
+};
+} // namespace std
+
+#endif

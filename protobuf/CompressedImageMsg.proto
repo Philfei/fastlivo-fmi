@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+import "Common.proto";
+
+package mercuryslam.proto;
+
+// A compressed image message with full metadata
+message CompressedImageMsg {
+    // Standard message header: includes timestamp + frame_id
+    Header header = 1;
+
+    // Compressed image data (binary JPEG / PNG / H.264 frame, etc.)
+    bytes data = 2;
+
+    // Image format (single frame)
+    //
+    // Supported values:
+    //  - "jpeg"  : single-frame from MJPEG stream
+    //  - "png"   : lossless compressed frame
+    //  - "h264"  : H.264 encoded keyframe
+    //  - "webp"  : compressed frame from webp stream
+    string format = 3;
+
+    // Original image width in pixels
+    uint32 width = 4;
+
+    // Original image height in pixels
+    uint32 height = 5;
+}
