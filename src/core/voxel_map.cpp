@@ -370,7 +370,9 @@ VoxelMapManager::VoxelMapManager(const VoxelMapConfig& config_setting, std::unor
 
 void VoxelMapManager::StateEstimation(LioState& state_propagat)
 {
-    state_ = state_propagat;
+    build_residual_time = 0.0;
+    ekf_time = 0.0;
+    // state_ = state_propagat;
 
     feats_down_size_ = feats_down_body_ ? static_cast<int>(feats_down_body_->size()) : 0;
     if (feats_down_size_ == 0 || !feats_down_world_ || feats_down_world_->empty())
@@ -379,6 +381,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         return;
     }
 
+    const double t_state_esti_start = WallTime();
     cross_mat_list_.clear();
     cross_mat_list_.reserve(feats_down_size_);
     body_cov_list_.clear();
@@ -406,7 +409,8 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
     I_STATE.setIdentity();
 
     bool EKF_stop_flg = false;
-    for (int iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
+    int iterCount = 0;
+    for (iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
     {
         double total_residual = 0.0;
         PointCloudPtr world_lidar = std::make_shared<PointCloud>();
@@ -427,7 +431,10 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         }
         ptpl_list_.clear();
 
+        const double t_build_start = WallTime();
         BuildResidualListOMP(pv_list_, ptpl_list_);
+        const double t_build_end = WallTime();
+        build_residual_time = (t_build_end - t_build_start) * 1000.0;
 
         for (const auto& ptpl : ptpl_list_) { total_residual += std::fabs(ptpl.dis_to_plane_); }
         effct_feat_num_ = static_cast<int>(ptpl_list_.size());
@@ -494,6 +501,11 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
     }
 
     state_propagat = state_;
+
+    const double t_state_esti_end = WallTime();
+    ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
+    logi("[ StateEstimation ] iter count {}, build residual time {:.4f} ms, ekf time {:.4f} ms", 
+        iterCount, build_residual_time, ekf_time);
 }
 
 void VoxelMapManager::TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud)

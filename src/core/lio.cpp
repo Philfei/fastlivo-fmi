@@ -115,10 +115,16 @@ void Odom::update(SyncLidarImuData& data)
         logi("FIRST LIDAR FRAME!");
     }
 
+    double t0 = WallTime();
     processImu(data);
     if (!feats_undistort_ || feats_undistort_->empty()) { return; }
+    double t1 = WallTime();
+    logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
 
     stateEstimationAndMapping();
+    double t2 = WallTime();
+    logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
+    logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
 }
 
@@ -174,7 +180,9 @@ void Odom::processImu(const SyncLidarImuData& data)
     voxelmap_manager_->feats_undistort_ = feats_undistort_;
 }
 
-void Odom::stateEstimationAndMapping() { handleLIO(); }
+void Odom::stateEstimationAndMapping() { 
+    handleLIO(); 
+}
 
 void Odom::handleLIO()
 {
@@ -203,15 +211,18 @@ void Odom::handleLIO()
 
     if (!lidar_map_inited_)
     {
+        const double t_build_start = WallTime();
         lidar_map_inited_ = true;
         voxelmap_manager_->BuildVoxelMap();
-        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}", voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum());
+        const double t_build_end = WallTime();
+        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}, time: {:.2f} ms", 
+            voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum(), (t_build_end - t_build_start) * 1000.0);
     }
 
     const double t1 = WallTime();
     voxelmap_manager_->StateEstimation(state_propagat_);
     state_ = voxelmap_manager_->state_;
-    voxelmap_manager_->state_ = state_;
+    const double t2 = WallTime();
 
     PointCloudPtr world_lidar(new PointCloud());
     voxelmap_manager_->TransformLidar(state_.rot, state_.pos, feats_down_body_, world_lidar);
@@ -229,9 +240,11 @@ void Odom::handleLIO()
     if (voxelmap_manager_->config_setting_.map_sliding_en) { voxelmap_manager_->mapSliding(); }
 
     frame_num_++;
-    const double t2 = WallTime();
-    logi("[ LIO ] features: raw {} -> down {} -> effective {}, time: down {:.2f} ms, iter/map {:.2f} ms",
-         feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_, (t_down - t0) * 1000.0, (t2 - t1) * 1000.0);
+    const double t3 = WallTime();
+    logi("[ LIO ] features: raw {} -> down {} -> effective {}", 
+        feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_);
+    logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms", 
+        (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0);
 }
 
 void Odom::gravityAlignment()

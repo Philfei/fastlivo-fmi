@@ -14,16 +14,21 @@ namespace fs = std::filesystem;
 namespace Feyman_lio {
 class LogSys {
 public:
+    static void stopSysLog();
+    static void startSysLog(const std::string& path,fmtlog::LogLevel);
     static void logCallback(int64_t ns, fmtlog::LogLevel level, fmt::string_view location, 
                             size_t basePos,fmt::string_view threadName, fmt::string_view msg, 
                             size_t bodyPos, size_t logFilePos);
 
-    static void rotateLogFile();
+private:
+    static std::string getFilePath(const std::string&);
+    static std::string dataTimeNow(void);
 
-public:
-    static int max_log_size;
-    static std::atomic<size_t> cur_log_size;
-    static std::string log_file_path;
+    static void setNewLogFile(const std::string&);
+    static void makeDir(const std::string&);
+
+private:
+    static std::string FilePath;
 };
 
 }

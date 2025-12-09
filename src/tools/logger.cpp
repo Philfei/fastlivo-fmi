@@ -1,44 +1,78 @@
 #include "logger.h"
-
+#include <sys/time.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <fstream>
+#include <iostream>
 
 namespace Feyman_lio {
 
-int LogSys::max_log_size = 1024 * 1024 * 5;
-std::atomic<size_t> LogSys::cur_log_size(0);
-std::string LogSys::log_file_path;
+std::string LogSys::FilePath = "Log/";
+
+void LogSys::stopSysLog()
+{
+    fmtlog::stopPollingThread();
+    fmtlog::poll(true);
+    fmtlog::closeLogFile();
+}
+
+void LogSys::startSysLog(const std::string& path,fmtlog::LogLevel log_level)
+{
+    FilePath = getFilePath(path);
+    makeDir(FilePath);
+    setNewLogFile(FilePath + "LIO");
+
+    fmtlog::setLogLevel(log_level);
+    fmtlog::setFlushDelay(1);
+    fmtlog::startPollingThread(1e8);                 // 参数单位是 ns，每 100 ms 输出一次日志
+    fmtlog::setLogCB(LogSys::logCallback, log_level);// 设置日志轮询回调函数，日志大小超出限制新建日志文件
+}
+
 void LogSys::logCallback(int64_t ns, fmtlog::LogLevel level, fmt::string_view location, size_t basePos,
                           fmt::string_view threadName, fmt::string_view msg, size_t bodyPos,
                           size_t logFilePos)
 {
-        // 1. 更新当前日志大小
-    cur_log_size.store(logFilePos, std::memory_order_relaxed);
-
-    // 2. 检查是否达到轮转阈值
-    if (cur_log_size.load() >= max_log_size) {
-        rotateLogFile();
+    if (logFilePos >= 1024 * 1024 * 5) {
+        setNewLogFile(FilePath);
     }
+
+    //fmt::print("{}\n",msg);std::fflush(stdout);
 }
 
-void LogSys::rotateLogFile() 
+void LogSys::setNewLogFile(const std::string &fileName)
 {
-    auto now = std::chrono::system_clock::now();
-    auto now_c = std::chrono::system_clock::to_time_t(now);
+    std::string name = fileName + "_" + dataTimeNow() + ".log";
+    std::ofstream outfile(name.c_str());
+    outfile.close();
+
+    fmtlog::setLogFile(name.c_str(), true);
+}
+
+void LogSys::makeDir(const std::string& path)
+{
+#ifdef __linux__
+    mkdir(path.c_str(),S_IRUSR | S_IWUSR | S_IXUSR | S_IRWXG | S_IRWXO);
+#else
+    mkdir(path);
+#endif
+}
+
+std::string LogSys::getFilePath(const std::string &fileName)
+{
+    std::string::size_type pos = fileName.find_last_of('/');
+    if(pos == std::string::npos) return fileName + "/";
+
+    return fileName.substr(0,pos + 1);
+}
+
+std::string LogSys::dataTimeNow()
+{
+    std::time_t tt = std::chrono::system_clock::to_time_t (std::chrono::system_clock::now());
+    struct std::tm * ptm = std::localtime(&tt);
+
     std::stringstream ss;
-    ss << std::put_time(std::localtime(&now_c), "%Y%m%d_%H%M%S");
-    size_t last_dot = log_file_path.find_last_of(".");
-    std::string base_name = (last_dot != std::string::npos) ? 
-                            log_file_path.substr(0, last_dot) : 
-                            log_file_path;
-
-    std::string newName = base_name + "_" + ss.str() + ".log";
-
-    if (fs::exists(log_file_path)) {
-        fs::rename(log_file_path, newName);
-        logi("Log rotated: {} -> {}", log_file_path, newName);
-    }
-
-    fmtlog::setLogFile(log_file_path.c_str(), true);
-    cur_log_size.store(0);
+    ss << std::put_time(ptm, "%Y%m%d%H%M%S");
+    return ss.str();
 }
 
 }

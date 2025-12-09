@@ -93,8 +93,6 @@ public:
     M3D extR_{M3D::Identity()};
     V3D extT_{V3D::Zero()};
     float build_residual_time{0.0f}, ekf_time{0.0f};
-    float ave_build_residual_time{0.0f};
-    float ave_ekf_time{0.0f};
     int scan_count{0};
     LioState state_;
     V3D position_last_{V3D::Zero()};
