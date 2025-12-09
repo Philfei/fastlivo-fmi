@@ -4,6 +4,7 @@
 #include "tools/read_config.h"
 #include "data/read_data.h"
 #include "core/lio.h"
+#include "web/web_server.h"
 
 #include <filesystem>
 #include <iostream>
@@ -21,6 +22,8 @@ int main(int argc, char** argv)
     bool use_file_data = false;
     bool real_time_playback = false;
     double playback_rate = 1.0;
+    bool enable_web = true;
+    int web_port = 8080;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -33,9 +36,13 @@ int main(int argc, char** argv)
             real_time_playback = true;
         } else if ((arg == "-r" || arg == "--rate") && i + 1 < argc) {
             playback_rate = std::stod(argv[++i]);
+        } else if (arg == "--no-web") {
+            enable_web = false;
+        } else if ((arg == "--web-port") && i + 1 < argc) {
+            web_port = std::stoi(argv[++i]);
         } else if (arg == "-h" || arg == "--help") {
             std::cout << "Usage: " << argv[0]
-                      << " [-c config_path] [-d data_dir] [--real-time] [--rate playback_rate]\n";
+                      << " [-c config_path] [-d data_dir] [--real-time] [--rate playback_rate] [--no-web] [--web-port port]\n";
             return 0;
         } else {
             std::cerr << "Unknown argument: " << arg << std::endl;
@@ -86,9 +93,18 @@ int main(int argc, char** argv)
     data->start();
 
     Odom odom(config);
+    std::unique_ptr<WebServer> web_server;
+    if (enable_web) {
+        web_server = std::make_unique<WebServer>(web_port, "../web");
+        web_server->start();
+    }
     int idle_after_finish = 0;
     const int idle_finish_limit = 200; // ~1s with 5 ms sleep
     while (true) {
+        if (web_server && !web_server->getLioProcessState()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
         if (!data->getSyncLidarImuData(sync_data)) {
             if (file_data_ptr && file_data_ptr->finished()) {
                 if (++idle_after_finish > idle_finish_limit) {
@@ -110,9 +126,20 @@ int main(int argc, char** argv)
 
 
         odom.update(sync_data);
+        if (web_server && web_server->isRunning()) {
+            std::vector<ImuData, Eigen::aligned_allocator<ImuData>> imu_vec(sync_data.imu.begin(), sync_data.imu.end());
+            web_server->updatePointCloud(sync_data.pointcloud, imu_vec, sync_data.start_ts, sync_data.end_ts);
+            const auto& feats_down_world = odom.getFeatsDownWorld();
+            if (feats_down_world && !feats_down_world->empty()) {
+                web_server->updateProcessedData(feats_down_world, odom.getState().pos, imu_vec, sync_data.start_ts, sync_data.end_ts);
+            }
+        }
     }
 
     data->stop();
+    if (web_server) {
+        web_server->stop();
+    }
 
     fmtlog::stopPollingThread();
     fmtlog::poll(true);

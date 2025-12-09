@@ -5,12 +5,17 @@
 #include "voxel_map.h"
 
 #include <fstream>
+#include <memory>
+#include <string>
+#include <unordered_map>
 
 namespace Feyman_lio {
 
 class Odom {
 public:
-    Odom() {};
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
+    Odom() = default;
     Odom(const LioConfig& config);
     ~Odom();
 
@@ -18,8 +23,12 @@ public:
 
     void voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr &trans_cloud, double filter_size);
 
+    const LioState& getState() const { return state_; }
+    const PointCloudPtr& getFeatsDownWorld() const { return feats_down_world_; }
+    const PointCloudPtr& getUndistorted() const { return feats_undistort_; }
+
 private:
-    void processImu();
+    void processImu(const SyncLidarImuData& data);
 
     void stateEstimationAndMapping();
 
@@ -28,7 +37,43 @@ private:
     void gravityAlignment();
 
     void transformLidar(const M3D rot, const V3D t, const PointCloudPtr &input_cloud, PointCloudPtr &trans_cloud);
-   
+
+    void saveTrajectory();
+
+    void clearVoxelMap();
+
+    void initVoxelConfig(const LioConfig& config);
+
+private:
+    LioConfig config_;
+    VoxelMapConfig voxel_config_;
+    std::unordered_map<VOXEL_LOC, VoxelOctoTree*> voxel_map_;
+
+    ImuProcess imu_proc_;
+    VoxelMapManagerPtr voxelmap_manager_;
+
+    LioState state_;
+    LioState state_propagat_;
+
+    PointCloudPtr feats_undistort_;
+    PointCloudPtr feats_down_body_;
+    PointCloudPtr feats_down_world_;
+
+    bool lidar_map_inited_{false};
+    bool gravity_align_en_{true};
+    bool gravity_align_finished_{false};
+    bool is_first_frame_{false};
+    int frame_num_{0};
+
+    double last_lio_update_time_{0.0};
+    double first_lidar_time_{0.0};
+    double filter_size_surf_min_{0.0};
+
+    M3D extR_{M3D::Identity()};
+    V3D extT_{V3D::Zero()};
+
+    std::string traj_save_path_;
+    std::ofstream traj_ofs_;
 };
 
 

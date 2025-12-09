@@ -4,6 +4,7 @@ project(fastlivo_fmi LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_BUILD_TYPE "Release")
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -62,6 +63,7 @@ set(SRC_FILES
     src/tools/read_config.cpp
     src/tools/logger.cpp
     src/tools/pulish_result.cpp
+    web/web_server.cpp
 )
 
 add_executable(fastlivo-fmi ${SRC_FILES})

@@ -2,5 +2,6 @@ build
 .vscode
 logs
 protobuf/progen
-web
+# web
 reference
+compare_code
