@@ -107,3 +107,74 @@ target_link_libraries(test_imu PRIVATE
     Eigen3::Eigen
     Threads::Threads
 )
+
+add_executable(test_voxel_map
+    src/test/test_voxel_map.cpp
+    src/core/voxel_map.cpp
+    src/tools/logger.cpp
+)
+target_include_directories(test_voxel_map PRIVATE
+    thirdparty
+    ${CMAKE_SOURCE_DIR}
+    src
+    src/core
+    src/core/common
+    src/data
+    src/tools
+    protobuf/progen
+    thirdparty/fmtlog
+    thirdparty/fmtlog/fmt/include
+)
+target_link_libraries(test_voxel_map PRIVATE
+    fmtlog_ext
+    Eigen3::Eigen
+    Threads::Threads
+)
+
+add_executable(test_state_estimation
+    src/test/test_state_estimation.cpp
+    src/core/voxel_map.cpp
+    src/tools/logger.cpp
+)
+target_include_directories(test_state_estimation PRIVATE
+    thirdparty
+    ${CMAKE_SOURCE_DIR}
+    src
+    src/core
+    src/core/common
+    src/data
+    src/tools
+    protobuf/progen
+    thirdparty/fmtlog
+    thirdparty/fmtlog/fmt/include
+)
+target_link_libraries(test_state_estimation PRIVATE
+    fmtlog_ext
+    Eigen3::Eigen
+    Threads::Threads
+)
+
+add_executable(test_imu_state
+    src/test/test_imu_state.cpp
+    src/core/imu.cpp
+    src/core/lio.cpp
+    src/core/voxel_map.cpp
+    src/tools/logger.cpp
+)
+target_include_directories(test_imu_state PRIVATE
+    thirdparty
+    ${CMAKE_SOURCE_DIR}
+    src
+    src/core
+    src/core/common
+    src/data
+    src/tools
+    protobuf/progen
+    thirdparty/fmtlog
+    thirdparty/fmtlog/fmt/include
+)
+target_link_libraries(test_imu_state PRIVATE
+    fmtlog_ext
+    Eigen3::Eigen
+    Threads::Threads
+)

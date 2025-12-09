@@ -108,13 +108,15 @@ bool LoadPointCloud(const fs::path &path, PointCloudPtr &cloud_out) {
         p.pos[1] = static_cast<float>(y);
         p.pos[2] = static_cast<float>(z);
         p.intensity = static_cast<float>(intensity);
-        p.time_offset = static_cast<float>(curvature / 1000.0); // curvature stores time in ms
+        // p.time_offset = static_cast<float>(curvature / 1000.0); // curvature stores time in ms
+        p.time_offset = static_cast<float>(curvature); // curvature stores time in ms
         cloud_out->push_back(p);
     }
     return !cloud_out->empty();
 }
 
-bool LoadExpectedCloud(const fs::path &path, std::vector<Eigen::Vector4d> &pts) {
+bool LoadExpectedCloud(const fs::path &path, 
+            std::vector<Eigen::Vector4d, Eigen::aligned_allocator<Eigen::Vector4d>> &pts) {
     std::ifstream ifs(path);
     if (!ifs.is_open()) {
         std::cerr << "Failed to open expected cloud: " << path << "\n";
@@ -288,7 +290,7 @@ int main() {
     std::cout << "Cov max abs diff: " << (state.cov - cov_expected).cwiseAbs().maxCoeff() << "\n";
 
     // Compare undistorted points
-    std::vector<Eigen::Vector4d> expected_pts;
+    std::vector<Eigen::Vector4d, Eigen::aligned_allocator<Eigen::Vector4d>> expected_pts;
     if (!LoadExpectedCloud(result_dir / "feats_undistort_result.txt", expected_pts)) {
         return -1;
     }

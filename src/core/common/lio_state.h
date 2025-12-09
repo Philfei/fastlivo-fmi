@@ -11,6 +11,8 @@ namespace Feyman_lio {
 #define INIT_COV (0.01)
 
 struct LioState {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     LioState() {
         this->rot = M3D::Identity();
         this->pos = V3D::Zero();

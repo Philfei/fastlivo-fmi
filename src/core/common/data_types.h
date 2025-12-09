@@ -15,6 +15,8 @@ using PointCloud = std::vector<Point>;
 using PointCloudPtr = std::shared_ptr<PointCloud>;
 
 struct ImuData {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     V3D acc;
     V3D gyr;
     double ts;
@@ -39,8 +41,10 @@ struct Point {
 };
 
 struct SyncLidarImuData {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     PointCloudPtr pointcloud;
-    std::deque<ImuData> imu;
+    std::deque<ImuData, Eigen::aligned_allocator<ImuData>> imu;
     double start_ts;
     double end_ts;
 

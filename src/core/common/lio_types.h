@@ -55,6 +55,8 @@ struct Pose6D {
 
 struct pointWithVar
 {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     V3D point_b;     // point in the lidar body frame
     V3D point_i;     // point in the imu body frame
     V3D point_w;     // point in the world frame
@@ -79,6 +81,8 @@ struct pointWithVar
 
 struct PointToPlane
 {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     V3D point_b_;
     V3D point_w_;
     V3D normal_;
@@ -94,6 +98,8 @@ struct PointToPlane
 
 struct VoxelPlane
 {
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
     V3D center_;
     V3D normal_;
     V3D y_normal_;
@@ -119,9 +125,9 @@ struct VoxelPlane
     }
 };
 
-typedef std::vector<pointWithVar> pointWithVarList;
-typedef std::vector<PointToPlane> PointToPlaneList;
-typedef std::vector<VoxelPlane> VoxelPlaneList;
+typedef std::vector<pointWithVar, Eigen::aligned_allocator<pointWithVar>> pointWithVarList;
+typedef std::vector<PointToPlane, Eigen::aligned_allocator<PointToPlane>> PointToPlaneList;
+typedef std::vector<VoxelPlane, Eigen::aligned_allocator<VoxelPlane>> VoxelPlaneList;
 
 
 } // namespace Feyman_lio

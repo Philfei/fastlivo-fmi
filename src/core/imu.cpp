@@ -155,7 +155,7 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
     pcl_wait_proc_.assign(lidar_meas.pointcloud->begin(), lidar_meas.pointcloud->end());
     imu_pose_.clear();
 
-    std::deque<ImuData> v_imu = lidar_meas.imu;
+    std::deque<ImuData, Eigen::aligned_allocator<ImuData>> v_imu = lidar_meas.imu;
     if (has_last_imu_) { v_imu.push_front(last_imu_); }
     if (v_imu.size() < 2) {
         logw("[IMU] Not enough IMU samples for propagation.");
@@ -258,8 +258,8 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
         V3D pos_imu_k(VEC_FROM_ARRAY(head->pos));
         V3D angvel_avr_k(VEC_FROM_ARRAY(head->gyr));
 
-        for (; it_pcl->time_offset > head->offset_time; --it_pcl) {
-            double dt = it_pcl->time_offset - head->offset_time;
+        for (; it_pcl->time_offset / double(1000.0) > head->offset_time; --it_pcl) {
+            double dt = it_pcl->time_offset / double(1000.0) - head->offset_time;
             if (dt < 0.0) { break; }
 
             M3D R_i = R_imu_k * Exp(angvel_avr_k, dt);
