@@ -540,10 +540,10 @@ void VoxelMapManager::BuildVoxelMap()
     logi("[ voxel map setting ] Planer threshold: {}", planer_threshold);
     logi("[ voxel map setting ] Max layer: {}", max_layer);
     logi("[ voxel map setting ] Max points num: {}", max_points_num);
+    const double inv_voxel_size = 1.0 / voxel_size;
 
     pointWithVarList input_points;
     input_points.reserve(feats_down_world_ ? feats_down_world_->size() : 0);
-
     for (size_t i = 0; i < feats_down_world_->size(); i++)
     {
         pointWithVar pv;
@@ -561,13 +561,12 @@ void VoxelMapManager::BuildVoxelMap()
 
     for (const auto& p_v : input_points)
     {
-        float loc_xyz[3];
+        int64_t loc_xyz[3];
         for (int j = 0; j < 3; j++)
         {
-            loc_xyz[j] = p_v.point_w[j] / voxel_size;
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
+            loc_xyz[j] = static_cast<int64_t>(std::floor(p_v.point_w[j] * inv_voxel_size));
         }
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
+        VOXEL_LOC position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
         auto iter = voxel_map_.find(position);
         if (iter != voxel_map_.end())
         {
@@ -597,15 +596,15 @@ void VoxelMapManager::UpdateVoxelMap(const pointWithVarList& input_points)
     const int max_layer = config_setting_.max_layer_;
     const int max_points_num = config_setting_.max_points_num_;
     const std::vector<int> layer_init_num = config_setting_.layer_init_num_;
+    const double inv_voxel_size = 1.0 / voxel_size;
     for (const auto& p_v : input_points)
     {
-        float loc_xyz[3];
+        int64_t loc_xyz[3];
         for (int j = 0; j < 3; j++)
         {
-            loc_xyz[j] = static_cast<float>(p_v.point_w[j]) / voxel_size;
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
+            loc_xyz[j] = static_cast<int64_t>(std::floor(p_v.point_w[j] * inv_voxel_size));
         }
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
+        VOXEL_LOC position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
         auto iter = voxel_map_.find(position);
         if (iter != voxel_map_.end())
         {
@@ -628,6 +627,7 @@ void VoxelMapManager::UpdateVoxelMap(const pointWithVarList& input_points)
 void VoxelMapManager::BuildResidualListOMP(pointWithVarList& pv_list, PointToPlaneList& ptpl_list)
 {
     const double voxel_size = config_setting_.max_voxel_size_;
+    const double inv_voxel_size = 1.0 / voxel_size;
     ptpl_list.clear();
     PointToPlaneList all_ptpl_list(pv_list.size());
     std::vector<bool> useful_ptpl(pv_list.size(), false);
@@ -635,13 +635,12 @@ void VoxelMapManager::BuildResidualListOMP(pointWithVarList& pv_list, PointToPla
     for (size_t i = 0; i < pv_list.size(); i++)
     {
         pointWithVar& pv = pv_list[i];
-        float loc_xyz[3];
+        int64_t loc_xyz[3];
         for (int j = 0; j < 3; j++)
         {
-            loc_xyz[j] = static_cast<float>(pv.point_w[j]) / static_cast<float>(voxel_size);
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
+            loc_xyz[j] = static_cast<int64_t>(std::floor(pv.point_w[j] * inv_voxel_size));
         }
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
+        VOXEL_LOC position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
         auto iter = voxel_map_.find(position);
         if (iter != voxel_map_.end())
         {

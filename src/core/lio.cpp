@@ -137,17 +137,17 @@ void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& 
     if (filter_size < 0.001 || !input_cloud) { return; }
     if (!trans_cloud) { trans_cloud = std::make_shared<PointCloud>(); }
 
+    const double inv_filter_size = 1.0 / filter_size;
     std::unordered_map<VOXEL_LOC, Point> feat_map;
-    float loc_xyz[3];
+    int64_t loc_xyz[3];
     for (const Point& p_c : *input_cloud)
     {
         for (int j = 0; j < 3; j++)
         {
-            loc_xyz[j] = p_c.pos[j] / static_cast<float>(filter_size);
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
+            loc_xyz[j] = static_cast<int64_t>(std::floor(p_c.pos[j] * inv_filter_size));
         }
 
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
+        VOXEL_LOC position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
         auto iter = feat_map.find(position);
         if (iter == feat_map.end())
         {

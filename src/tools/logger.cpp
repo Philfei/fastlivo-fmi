@@ -33,7 +33,7 @@ void LogSys::logCallback(int64_t ns, fmtlog::LogLevel level, fmt::string_view lo
                           size_t logFilePos)
 {
     if (logFilePos >= 1024 * 1024 * 5) {
-        setNewLogFile(FilePath);
+        setNewLogFile(FilePath + "LIO");
     }
 
     //fmt::print("{}\n",msg);std::fflush(stdout);
