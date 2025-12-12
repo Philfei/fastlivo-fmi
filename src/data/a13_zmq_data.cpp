@@ -10,6 +10,9 @@
 
 namespace Feyman_lio {
 
+#define IS_VALID_POINT(p)       (p.x() != 0 || p.y() != 0 || p.z() != 0) && p.reflectivity() != 0
+#define IS_NORMAL_POINT(tag)    (((tag & 0x30) >> 4) | ((tag & 0x0C) >> 2) | (tag & 0x03)) == 0
+
 A13Data::A13Data(const LioConfig& config):
     ctx(1),
     imu_sub(ctx, ZMQ_SUB),
@@ -187,16 +190,18 @@ void A13Data::lidarListener() {
                 }
             }
 
-            // for (const auto& point : lidar_msg.points()) {
-            //     Point p;
-            //     p.pos[0] = point.x();
-            //     p.pos[1] = point.y();
-            //     p.pos[2] = point.z();
-            //     double dist2 = p.pos[0]*p.pos[0] + p.pos[1]*p.pos[1] + p.pos[2]*p.pos[2];
-            //     if (dist2 >= blind_sqr) {
-            //         p.intensity = point.reflectivity();
-            //         p.time_offset = static_cast<float> (point.offset_time()) / 1e6;
-            //         pointcloud->push_back(std::move(p));
+            // for (int i = 0; i < points.size(); ++i) {
+            //     if (IS_VALID_POINT(points[i]) && IS_NORMAL_POINT(points[i].tag())) {
+            //         Point p;
+            //         p.pos[0] = points[i].x();
+            //         p.pos[1] = points[i].y();
+            //         p.pos[2] = points[i].z();
+            //         double dist2 = p.pos[0]*p.pos[0] + p.pos[1]*p.pos[1] + p.pos[2]*p.pos[2];
+            //         if (dist2 >= blind_sqr) {
+            //             p.intensity = points[i].reflectivity();
+            //             p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
+            //             pointcloud->push_back(std::move(p));
+            //         }
             //     }
             // }
 

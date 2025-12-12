@@ -15,6 +15,12 @@ class Odom {
 public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
+    struct ProcessingTimeStats {
+        double total = 0.0;
+        double icp = 0.0;
+        double map_update = 0.0;
+    };
+
     Odom() = default;
     Odom(const LioConfig& config);
     ~Odom();
@@ -26,6 +32,8 @@ public:
     const LioState& getState() const { return state_; }
     const PointCloudPtr& getFeatsDownWorld() const { return feats_down_world_; }
     const PointCloudPtr& getUndistorted() const { return feats_undistort_; }
+    const PointCloudPtr& getFeatsDownBody() const { return feats_down_body_; }
+    ProcessingTimeStats getProcessingTimeStats() const { return processing_time_stats_; }
 
 private:
     void processImu(const SyncLidarImuData& data);
@@ -58,6 +66,7 @@ private:
     PointCloudPtr feats_undistort_;
     PointCloudPtr feats_down_body_;
     PointCloudPtr feats_down_world_;
+    ProcessingTimeStats processing_time_stats_;
 
     bool lidar_map_inited_{false};
     bool gravity_align_en_{true};

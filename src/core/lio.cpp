@@ -117,12 +117,16 @@ void Odom::update(SyncLidarImuData& data)
 
     double t0 = WallTime();
     processImu(data);
-    if (!feats_undistort_ || feats_undistort_->empty()) { return; }
+    if (!feats_undistort_ || feats_undistort_->empty()) {
+        processing_time_stats_.total = 0.0;
+        return;
+    }
     double t1 = WallTime();
     logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
 
     stateEstimationAndMapping();
     double t2 = WallTime();
+    processing_time_stats_.total = t2 - t0;
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
@@ -188,6 +192,8 @@ void Odom::handleLIO()
 {
     if (!feats_undistort_ || feats_undistort_->empty())
     {
+        processing_time_stats_.icp = 0.0;
+        processing_time_stats_.map_update = 0.0;
         logw("[ LIO ] No undistorted points, skip.");
         return;
     }
@@ -241,6 +247,8 @@ void Odom::handleLIO()
 
     frame_num_++;
     const double t3 = WallTime();
+    processing_time_stats_.icp = t2 - t1;
+    processing_time_stats_.map_update = t3 - t2;
     logi("[ LIO ] features: raw {} -> down {} -> effective {}", 
         feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_);
     logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms", 

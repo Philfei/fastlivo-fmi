@@ -489,7 +489,8 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         auto vel_add = solution.block<3, 1>(6, 0);
         if ((rot_add.norm() * 57.3 < 0.01) && (t_add.norm() * 100 < 0.015)) { rematch_num++; }
 
-        logd("[ LIO ]: EKF update, rot_add: {:.4f}, t_add: {:.4f}, vel_add: {:.4f}", rot_add.norm(), t_add.norm(), vel_add.norm());
+        logd("[ LIO ]: EKF update, rot_add: {:.4f}, t_add: {:.4f}, vel_add: {:.4f}", 
+            rot_add.norm()*57.3, t_add.norm(), vel_add.norm());
 
         if (!EKF_stop_flg && (rematch_num >= 2 || (iterCount == config_setting_.max_iterations_ - 1)))
         {

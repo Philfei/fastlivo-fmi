@@ -17,118 +17,23 @@ using namespace Feyman_lio;
 
 namespace {
 struct AppOptions {
-    std::string cfg_path{"../config/a13.yaml"};
+    std::string cfg_path{"./config/a13.yaml"};
     std::string data_dir;
     bool use_file_data{false};
     bool real_time_playback{false};
     double playback_rate{1.0};
     bool enable_web{true};
-    int web_port{8080};
+    int web_port{8081};
     bool show_help{false};
     bool parse_error{false};
 };
 
-void printUsage(const char* program)
-{
-    std::cout << "Usage: " << program
-              << " [-c config_path] [-d data_dir] [--real-time] [--rate playback_rate] [--no-web] [--web-port port]\n";
-}
-
-AppOptions parseArgs(int argc, char** argv)
-{
-    AppOptions opts;
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if ((arg == "-c" || arg == "--config") && i + 1 < argc) {
-            opts.cfg_path = argv[++i];
-        } else if ((arg == "-d" || arg == "--data-dir") && i + 1 < argc) {
-            opts.data_dir = argv[++i];
-            opts.use_file_data = true;
-        } else if (arg == "--real-time") {
-            opts.real_time_playback = true;
-        } else if ((arg == "-r" || arg == "--rate") && i + 1 < argc) {
-            opts.playback_rate = std::stod(argv[++i]);
-        } else if (arg == "--no-web") {
-            opts.enable_web = false;
-        } else if (arg == "--web-port" && i + 1 < argc) {
-            opts.web_port = std::stoi(argv[++i]);
-        } else if (arg == "-h" || arg == "--help") {
-            opts.show_help = true;
-        } else {
-            std::cerr << "Unknown argument: " << arg << std::endl;
-            opts.parse_error = true;
-            break;
-        }
-    }
-    return opts;
-}
-
-void initializeLogger(const LioConfig& config)
-{
-    constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::INF;
-    LogSys::startSysLog(config.log_save_path, log_level);
-}
-
-std::unique_ptr<LidarImuData> createDataSource(const AppOptions& opts, const LioConfig& config, FileData*& file_data_ptr)
-{
-    if (opts.use_file_data) {
-        auto data = std::make_unique<FileData>(opts.data_dir, config, opts.real_time_playback, opts.playback_rate);
-        file_data_ptr = static_cast<FileData*>(data.get());
-        return data;
-    }
-    file_data_ptr = nullptr;
-    return std::make_unique<A13Data>(config);
-}
-
-std::unique_ptr<WebServer> createWebServer(const AppOptions& opts)
-{
-    if (!opts.enable_web) { return nullptr; }
-    auto server = std::make_unique<WebServer>(opts.web_port, "../web");
-    server->start();
-    return server;
-}
-
-void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr, WebServer* web_server)
-{
-    SyncLidarImuData sync_data;
-    int idle_after_finish = 0;
-    const int idle_finish_limit = 200; // ~1s with 5 ms sleep
-
-    while (true) {
-        if (web_server && !web_server->getLioProcessState()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            continue;
-        }
-        if (!data_source.getSyncLidarImuData(sync_data)) {
-            if (file_data_ptr && file_data_ptr->finished()) {
-                if (++idle_after_finish > idle_finish_limit) {
-                    logi("File playback completed, exiting main loop.");
-                    break;
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            continue;
-        }
-        idle_after_finish = 0;
-
-        double scan_dura = sync_data.end_ts - sync_data.start_ts;
-        double imu_dura = sync_data.imu.back().ts - sync_data.imu.front().ts;
-        double t1 = sync_data.imu.front().ts - sync_data.start_ts;
-        double t2 = sync_data.end_ts - sync_data.imu.back().ts;
-        logd("scan point num: {}, imu num: {}", sync_data.pointcloud->size(), sync_data.imu.size());
-        logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}, t2: {:.6f}", scan_dura, imu_dura, t1, t2);
-
-        odom.update(sync_data);
-        if (web_server && web_server->isRunning()) {
-            std::vector<ImuData, Eigen::aligned_allocator<ImuData>> imu_vec(sync_data.imu.begin(), sync_data.imu.end());
-            web_server->updatePointCloud(sync_data.pointcloud, imu_vec, sync_data.start_ts, sync_data.end_ts);
-            const auto& feats_down_world = odom.getFeatsDownWorld();
-            if (feats_down_world && !feats_down_world->empty()) {
-                web_server->updateProcessedData(feats_down_world, odom.getState().pos, imu_vec, sync_data.start_ts, sync_data.end_ts);
-            }
-        }
-    }
-}
+void printUsage(const char* program);
+AppOptions parseArgs(int argc, char** argv);
+void initializeLogger(const LioConfig& config);
+std::unique_ptr<LidarImuData> createDataSource(const AppOptions& opts, const LioConfig& config, FileData*& file_data_ptr);
+std::unique_ptr<WebServer> createWebServer(const AppOptions& opts);
+void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr, WebServer* web_server);
 } // namespace
 
 int main(int argc, char** argv)
@@ -180,3 +85,117 @@ int main(int argc, char** argv)
 
     return 0;
 }
+
+namespace {
+
+void printUsage(const char* program)
+{
+    std::cout << "Usage: " << program
+              << " [-c config_path] [-d data_dir] [--real-time] [--rate playback_rate] [--no-web] [--web-port port]\n";
+}
+
+AppOptions parseArgs(int argc, char** argv)
+{
+    AppOptions opts;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "-c" || arg == "--config") && i + 1 < argc) {
+            opts.cfg_path = argv[++i];
+        } else if ((arg == "-d" || arg == "--data-dir") && i + 1 < argc) {
+            opts.data_dir = argv[++i];
+            opts.use_file_data = true;
+        } else if (arg == "--real-time") {
+            opts.real_time_playback = true;
+        } else if ((arg == "-r" || arg == "--rate") && i + 1 < argc) {
+            opts.playback_rate = std::stod(argv[++i]);
+        } else if (arg == "--no-web") {
+            opts.enable_web = false;
+        } else if (arg == "--web-port" && i + 1 < argc) {
+            opts.web_port = std::stoi(argv[++i]);
+        } else if (arg == "-h" || arg == "--help") {
+            opts.show_help = true;
+        } else {
+            std::cerr << "Unknown argument: " << arg << std::endl;
+            opts.parse_error = true;
+            break;
+        }
+    }
+    return opts;
+}
+
+void initializeLogger(const LioConfig& config)
+{
+    // constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::INF;
+    constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::DBG;
+    LogSys::startSysLog(config.log_save_path, log_level);
+}
+
+std::unique_ptr<LidarImuData> createDataSource(const AppOptions& opts, const LioConfig& config, FileData*& file_data_ptr)
+{
+    if (opts.use_file_data) {
+        auto data = std::make_unique<FileData>(opts.data_dir, config, opts.real_time_playback, opts.playback_rate);
+        file_data_ptr = static_cast<FileData*>(data.get());
+        return data;
+    }
+    file_data_ptr = nullptr;
+    return std::make_unique<A13Data>(config);
+}
+
+std::unique_ptr<WebServer> createWebServer(const AppOptions& opts)
+{
+    if (!opts.enable_web) { return nullptr; }
+    auto server = std::make_unique<WebServer>(opts.web_port, "./web");
+    server->start();
+    return server;
+}
+
+void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr, WebServer* web_server)
+{
+    SyncLidarImuData sync_data;
+    int idle_after_finish = 0;
+    const int idle_finish_limit = 200; // ~1s with 5 ms sleep
+
+    while (true) {
+        if (web_server && !web_server->getLioProcessState()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+        if (!data_source.getSyncLidarImuData(sync_data)) {
+            if (file_data_ptr && file_data_ptr->finished()) {
+                if (++idle_after_finish > idle_finish_limit) {
+                    logi("File playback completed, exiting main loop.");
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+        idle_after_finish = 0;
+
+        double scan_dura = sync_data.end_ts - sync_data.start_ts;
+        double imu_dura = sync_data.imu.back().ts - sync_data.imu.front().ts;
+        double t1 = sync_data.imu.front().ts - sync_data.start_ts;
+        double t2 = sync_data.end_ts - sync_data.imu.back().ts;
+        logd("scan point num: {}, imu num: {}", sync_data.pointcloud->size(), sync_data.imu.size());
+        logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}, t2: {:.6f}", scan_dura, imu_dura, t1, t2);
+
+        odom.update(sync_data);
+        if (web_server && web_server->isRunning()) {
+            const auto& feats_dense = odom.getUndistorted();
+            const auto& feats_down_body = odom.getFeatsDownBody();
+            const auto& state = odom.getState();
+            if (feats_dense && !feats_dense->empty()) {
+                web_server->updateProcessedData(feats_dense,
+                                                feats_down_body,
+                                                state.pos,
+                                                state.rot,
+                                                sync_data.start_ts,
+                                                sync_data.end_ts);
+                const auto timing = odom.getProcessingTimeStats();
+                web_server->updateProcessingTime(timing.total, timing.icp, timing.map_update);
+            }
+        }
+    }
+}
+
+} // namespace

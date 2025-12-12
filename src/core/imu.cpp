@@ -173,7 +173,6 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
     V3D pos_imu = state.pos;
     M3D R_imu = state.rot;
 
-    // Seed IMU pose list with current state (offset 0) to handle earliest points.
     imu_pose_.push_back(Pose6D::set_pose6d(0.0, acc_imu, angvel_avr, vel_imu, pos_imu, R_imu));
 
     for (size_t i = 0; i + 1 < v_imu.size(); ++i) {
@@ -244,7 +243,8 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
         return;
     }
 
-    std::sort(pcl_wait_proc_.begin(), pcl_wait_proc_.end(), [](const Point& a, const Point& b) { return a.time_offset < b.time_offset; });
+    std::sort(pcl_wait_proc_.begin(), pcl_wait_proc_.end(), [](const Point& a, const Point& b) 
+            { return a.time_offset < b.time_offset; });
     auto it_pcl = pcl_wait_proc_.end() - 1;
     M3D extR_Ri = lid_rot_to_imu_.transpose() * state.rot.transpose();
     V3D exrR_extT = lid_rot_to_imu_.transpose() * lid_offset_to_imu_;

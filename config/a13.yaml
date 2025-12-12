@@ -64,7 +64,7 @@ local_map:
   sliding_thresh: 8
 
 save:
-  traj_save_path: "/home/lrs/Projects/fastlivo-fmi/logs/traj.txt"
-  log_save_path: "/home/lrs/Projects/fastlivo-fmi/logs/lio.log"
+  traj_save_path: "./logs/traj.txt"
+  log_save_path: "./logs/"
   pcd_save_en: false
   pcd_save_path: ""
