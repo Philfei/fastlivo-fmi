@@ -1,7 +1,9 @@
 build
 .vscode
+.marscode
 logs
 protobuf/progen
 # web
 reference
 # compare_code
+script/*

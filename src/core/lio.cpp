@@ -122,11 +122,11 @@ void Odom::update(SyncLidarImuData& data)
         return;
     }
     double t1 = WallTime();
-    logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
 
     stateEstimationAndMapping();
     double t2 = WallTime();
     processing_time_stats_.total = t2 - t0;
+    logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
@@ -139,6 +139,7 @@ void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& 
 
     const double inv_filter_size = 1.0 / filter_size;
     std::unordered_map<VOXEL_LOC, Point> feat_map;
+    feat_map.reserve(input_cloud->size());
     int64_t loc_xyz[3];
     for (const Point& p_c : *input_cloud)
     {

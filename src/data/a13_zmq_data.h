@@ -44,6 +44,11 @@ private:
     std::atomic<bool> running{false};
     double blind_sqr;
     int point_filter_num = 1;
+
+    double last_lidar_ts = 0.0;
+    double last_imu_ts = 0.0;
+    const double lidar_interval_thr = 0.11;
+    const double imu_interval_thr = 0.007;
 };
 }
 

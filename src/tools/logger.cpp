@@ -32,7 +32,7 @@ void LogSys::logCallback(int64_t ns, fmtlog::LogLevel level, fmt::string_view lo
                           fmt::string_view threadName, fmt::string_view msg, size_t bodyPos,
                           size_t logFilePos)
 {
-    if (logFilePos >= 1024 * 1024 * 5) {
+    if (logFilePos >= 1024 * 1024 * 20) {
         setNewLogFile(FilePath + "LIO");
     }
 

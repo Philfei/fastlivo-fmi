@@ -66,17 +66,7 @@ struct pointWithVar
     M3D point_crossmat;
     V3D normal;
 
-    pointWithVar()
-    {
-        var_nostate = M3D::Zero();
-        var = M3D::Zero();
-        body_var = M3D::Zero();
-        point_crossmat = M3D::Zero();
-        point_b = V3D::Zero();
-        point_i = V3D::Zero();
-        point_w = V3D::Zero();
-        normal = V3D::Zero();
-    };
+    pointWithVar() = default;
 };
 
 struct PointToPlane

@@ -5,6 +5,8 @@
 #include "core/common/lio_config.h"
 
 #include <atomic>
+#include <array>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,16 +30,30 @@ public:
 private:
     enum class SensorType { Gnss, Imu, Lidar, Camera };
 
-    struct DataFile {
-        std::string path;
-        double timestamp;
-        SensorType type;
+    struct Message {
+        double timestamp = 0.0;
+        SensorType type = SensorType::Lidar;
+        std::string payload;
+        size_t stream_index = 0;
     };
 
+    struct SensorStream {
+        SensorType type = SensorType::Lidar;
+        std::vector<std::string> files;
+        size_t file_index = 0;
+        std::ifstream chunk_stream;
+        std::string current_path;
+    };
+
+    using StreamArray = std::array<SensorStream, 4>;
+
     void playbackLoop();
-    std::vector<DataFile> loadDataFiles() const;
-    void handleImuFile(const std::string& filepath);
-    void handleLidarFile(const std::string& filepath);
+    StreamArray buildStreams() const;
+    bool loadNextMessage(size_t stream_index, Message& out_msg);
+    static bool isChunkFile(const std::string& filepath);
+    static double timestampFromPayload(SensorType type, const std::string& payload);
+    void handleImuPayload(const std::string& payload);
+    void handleLidarPayload(const std::string& payload);
 
 private:
     std::string data_dir_;
@@ -46,7 +62,7 @@ private:
     bool real_time_;
     double rate_multiplier_;
 
-    std::vector<DataFile> data_files_;
+    StreamArray streams_;
     std::atomic<bool> running_{false};
     std::atomic<bool> finished_{false};
     std::thread worker_;

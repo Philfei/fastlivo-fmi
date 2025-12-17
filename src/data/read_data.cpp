@@ -2,6 +2,8 @@
 
 #include "tools/logger.h"
 
+#include "CompressedImageMsg.pb.h"
+#include "GnssMsg.pb.h"
 #include "ImuMsg.pb.h"
 #include "LivoxMsg.pb.h"
 
@@ -11,7 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <queue>
 #include <regex>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
@@ -28,9 +32,159 @@ double ExtractTimestamp(const std::string& filename) {
     return 0.0;
 }
 
+bool IsChunkFile(const std::string& filepath) {
+    const std::string name = fs::path(filepath).filename().string();
+    constexpr std::string_view suffix = "_chunk.pb";
+    return name.size() >= suffix.size() &&
+           name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 }  // namespace
 
 namespace Feyman_lio {
+
+FileData::StreamArray FileData::buildStreams() const {
+    auto make_stream = [&](SensorType type, const std::string& subdir) {
+        SensorStream stream;
+        stream.type = type;
+
+        fs::path dir = fs::path(data_dir_) / subdir;
+        if (!fs::exists(dir)) {
+            logw("Data subdir not found: {}", dir.string());
+            return stream;
+        }
+
+        for (const auto& entry : fs::directory_iterator(dir)) {
+            if (!entry.is_regular_file() || entry.path().extension() != ".pb") {
+                continue;
+            }
+            stream.files.push_back(entry.path().string());
+        }
+
+        std::sort(stream.files.begin(), stream.files.end(), [](const std::string& a, const std::string& b) {
+            const double ta = ExtractTimestamp(fs::path(a).filename().string());
+            const double tb = ExtractTimestamp(fs::path(b).filename().string());
+            if (ta == 0.0 || tb == 0.0) { return a < b; }
+            return ta < tb;
+        });
+        return stream;
+    };
+
+    return StreamArray{
+        make_stream(SensorType::Gnss, "gnss"),
+        make_stream(SensorType::Imu, "imu"),
+        make_stream(SensorType::Lidar, "lidar"),
+        make_stream(SensorType::Camera, "camera"),
+    };
+}
+
+double FileData::timestampFromPayload(SensorType type, const std::string& payload) {
+    switch (type) {
+        case SensorType::Lidar: {
+            mercuryslam::proto::LivoxCustomMsg msg;
+            if (msg.ParseFromArray(payload.data(), static_cast<int>(payload.size())) &&
+                msg.has_header() && msg.header().has_stamp()) {
+                return msg.header().stamp().seconds() + msg.header().stamp().nanos() * 1e-9;
+            }
+            break;
+        }
+        case SensorType::Imu: {
+            mercuryslam::proto::ImuMsg msg;
+            if (msg.ParseFromArray(payload.data(), static_cast<int>(payload.size())) &&
+                msg.has_header() && msg.header().has_stamp()) {
+                return msg.header().stamp().seconds() + msg.header().stamp().nanos() * 1e-9;
+            }
+            break;
+        }
+        case SensorType::Gnss: {
+            mercuryslam::proto::GnssMsg msg;
+            if (msg.ParseFromArray(payload.data(), static_cast<int>(payload.size())) &&
+                msg.has_header() && msg.header().has_stamp()) {
+                return msg.header().stamp().seconds() + msg.header().stamp().nanos() * 1e-9;
+            }
+            break;
+        }
+        case SensorType::Camera: {
+            mercuryslam::proto::CompressedImageMsg msg;
+            if (msg.ParseFromArray(payload.data(), static_cast<int>(payload.size())) &&
+                msg.has_header() && msg.header().has_stamp()) {
+                return msg.header().stamp().seconds() + msg.header().stamp().nanos() * 1e-9;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return 0.0;
+}
+
+bool FileData::isChunkFile(const std::string& filepath) {
+    return IsChunkFile(filepath);
+}
+
+bool FileData::loadNextMessage(size_t stream_index, Message& out_msg) {
+    if (stream_index >= streams_.size()) { return false; }
+    auto& stream = streams_[stream_index];
+
+    while (true) {
+        if (stream.chunk_stream.is_open()) {
+            uint32_t msg_size = 0;
+            stream.chunk_stream.read(reinterpret_cast<char*>(&msg_size), sizeof(msg_size));
+            if (!stream.chunk_stream || msg_size == 0) {
+                stream.chunk_stream.close();
+                continue;
+            }
+            std::string buffer(msg_size, '\0');
+            stream.chunk_stream.read(buffer.data(), static_cast<std::streamsize>(msg_size));
+            if (!stream.chunk_stream) {
+                stream.chunk_stream.close();
+                continue;
+            }
+
+            out_msg.payload = std::move(buffer);
+            out_msg.timestamp = timestampFromPayload(stream.type, out_msg.payload);
+            if (out_msg.timestamp == 0.0) {
+                out_msg.timestamp = ExtractTimestamp(fs::path(stream.current_path).filename().string());
+            }
+            out_msg.type = stream.type;
+            out_msg.stream_index = stream_index;
+            return true;
+        }
+
+        if (stream.file_index >= stream.files.size()) {
+            return false;
+        }
+
+        stream.current_path = stream.files[stream.file_index++];
+        if (isChunkFile(stream.current_path)) {
+            stream.chunk_stream.open(stream.current_path, std::ios::binary);
+            if (!stream.chunk_stream.is_open()) {
+                loge("Failed to open chunk file: {}", stream.current_path);
+                continue;
+            }
+            continue;
+        }
+
+        std::ifstream fin(stream.current_path, std::ios::binary);
+        if (!fin.is_open()) {
+            loge("Failed to open file: {}", stream.current_path);
+            continue;
+        }
+        out_msg.payload.assign(std::istreambuf_iterator<char>(fin), std::istreambuf_iterator<char>());
+        if (out_msg.payload.empty()) {
+            logw("Empty payload in file: {}", stream.current_path);
+            continue;
+        }
+
+        out_msg.timestamp = timestampFromPayload(stream.type, out_msg.payload);
+        if (out_msg.timestamp == 0.0) {
+            out_msg.timestamp = ExtractTimestamp(fs::path(stream.current_path).filename().string());
+        }
+        out_msg.type = stream.type;
+        out_msg.stream_index = stream_index;
+        return true;
+    }
+}
 
 FileData::FileData(const std::string& data_dir,
                    const LioConfig& config,
@@ -40,10 +194,14 @@ FileData::FileData(const std::string& data_dir,
       blind_sqr_(config.blind * config.blind),
       point_filter_num_(std::max(1, config.point_filter_num)),
       real_time_(real_time),
-      rate_multiplier_(rate_multiplier > 0.0 ? rate_multiplier : 1.0) {
-    data_files_ = loadDataFiles();
+      rate_multiplier_(rate_multiplier > 0.0 ? rate_multiplier : 1.0),
+      streams_(buildStreams()) {
+    size_t total_files = 0;
+    for (const auto& s : streams_) {
+        total_files += s.files.size();
+    }
     logi("FileData init, dir: {}, files: {}, real_time: {}, rate: {}",
-         data_dir_, data_files_.size(), real_time_, rate_multiplier_);
+         data_dir_, total_files, real_time_, rate_multiplier_);
 }
 
 FileData::~FileData() {
@@ -72,96 +230,26 @@ bool FileData::finished() const {
     return finished_.load(std::memory_order_relaxed);
 }
 
-std::vector<FileData::DataFile> FileData::loadDataFiles() const {
-    std::vector<DataFile> files;
-    if (!fs::exists(data_dir_)) {
-        loge("Data directory does not exist: {}", data_dir_);
-        return files;
-    }
-
-    auto add_files = [&](const std::string& sub, SensorType type) {
-        fs::path dir = fs::path(data_dir_) / sub;
-        if (!fs::exists(dir)) {
-            logw("Data subdir not found: {}", dir.string());
-            return;
-        }
-        for (const auto& entry : fs::directory_iterator(dir)) {
-            if (!entry.is_regular_file() || entry.path().extension() != ".pb") {
-                continue;
-            }
-            const std::string filename = entry.path().filename().string();
-            files.push_back({entry.path().string(), ExtractTimestamp(filename), type});
-        }
-    };
-
-    add_files("gnss", SensorType::Gnss);
-    add_files("imu", SensorType::Imu);
-    add_files("lidar", SensorType::Lidar);
-    add_files("camera", SensorType::Camera);
-
-    std::sort(files.begin(), files.end(), [](const DataFile& a, const DataFile& b) {
-        return a.timestamp < b.timestamp;
-    });
-    return files;
-}
-
-void FileData::handleImuFile(const std::string& filepath) {
-    std::ifstream fin(filepath, std::ios::binary);
-    if (!fin.is_open()) {
-        loge("Failed to open IMU file: {}", filepath);
+void FileData::handleImuPayload(const std::string& payload) {
+    mercuryslam::proto::ImuMsg imu_msg;
+    if (!imu_msg.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
+        loge("Failed to parse IMU message");
         return;
     }
 
-    int parsed = 0;
-    while (running_.load(std::memory_order_relaxed)) {
-        uint32_t msg_size = 0;
-        fin.read(reinterpret_cast<char*>(&msg_size), sizeof(msg_size));
-        if (!fin) {
-            break;
-        }
-        if (msg_size == 0) {
-            continue;
-        }
-
-        std::string buffer(msg_size, '\0');
-        fin.read(buffer.data(), static_cast<std::streamsize>(msg_size));
-        if (!fin) {
-            logw("IMU file truncated: {}", filepath);
-            break;
-        }
-
-        mercuryslam::proto::ImuMsg imu_msg;
-        if (!imu_msg.ParseFromArray(buffer.data(), static_cast<int>(buffer.size()))) {
-            loge("Failed to parse IMU message in {}", filepath);
-            continue;
-        }
-
-        ImuData imu;
-        imu.acc << imu_msg.linear_acceleration().x(), imu_msg.linear_acceleration().y(),
-                   imu_msg.linear_acceleration().z();
-        imu.gyr << imu_msg.angular_velocity().x(), imu_msg.angular_velocity().y(),
-                   imu_msg.angular_velocity().z();
-        imu.ts = imu_msg.header().stamp().seconds() + imu_msg.header().stamp().nanos() * 1e-9;
-        addImuData(imu);
-        ++parsed;
-    }
-
-    if (parsed == 0) {
-        logw("No IMU messages parsed from {}", filepath);
-    }
+    ImuData imu;
+    imu.acc << imu_msg.linear_acceleration().x(), imu_msg.linear_acceleration().y(),
+               imu_msg.linear_acceleration().z();
+    imu.gyr << imu_msg.angular_velocity().x(), imu_msg.angular_velocity().y(),
+               imu_msg.angular_velocity().z();
+    imu.ts = imu_msg.header().stamp().seconds() + imu_msg.header().stamp().nanos() * 1e-9;
+    addImuData(imu);
 }
 
-void FileData::handleLidarFile(const std::string& filepath) {
-    std::ifstream fin(filepath, std::ios::binary);
-    if (!fin.is_open()) {
-        loge("Failed to open LiDAR file: {}", filepath);
-        return;
-    }
-
-    std::string buffer((std::istreambuf_iterator<char>(fin)), std::istreambuf_iterator<char>());
+void FileData::handleLidarPayload(const std::string& payload) {
     mercuryslam::proto::LivoxCustomMsg lidar_msg;
-    if (!lidar_msg.ParseFromArray(buffer.data(), static_cast<int>(buffer.size()))) {
-        loge("Failed to parse LiDAR message in {}", filepath);
+    if (!lidar_msg.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
+        loge("Failed to parse LiDAR message");
         return;
     }
 
@@ -184,7 +272,7 @@ void FileData::handleLidarFile(const std::string& filepath) {
     }
 
     if (pointcloud->empty()) {
-        logw("LiDAR frame empty after filtering: {}", filepath);
+        logw("LiDAR frame empty after filtering");
         return;
     }
 
@@ -194,37 +282,61 @@ void FileData::handleLidarFile(const std::string& filepath) {
 }
 
 void FileData::playbackLoop() {
-    if (data_files_.empty()) {
+    auto cmp = [](const Message& a, const Message& b) {
+        if (a.timestamp == b.timestamp) {
+            return a.stream_index > b.stream_index;
+        }
+        return a.timestamp > b.timestamp;
+    };
+    std::priority_queue<Message, std::vector<Message>, decltype(cmp)> queue(cmp);
+
+    for (size_t i = 0; i < streams_.size(); ++i) {
+        Message msg;
+        if (loadNextMessage(i, msg)) {
+            queue.push(std::move(msg));
+        }
+    }
+
+    if (queue.empty()) {
         finished_.store(true, std::memory_order_relaxed);
         running_.store(false, std::memory_order_relaxed);
+        logw("No data to playback in directory: {}", data_dir_);
         return;
     }
 
-    const double rate = rate_multiplier_ > 0.0 ? rate_multiplier_ : 1.0;
-    const double first_ts = data_files_.front().timestamp;
+    const double first_ts = queue.top().timestamp;
     const auto start_wall = std::chrono::steady_clock::now();
+    size_t processed = 0;
 
-    for (size_t i = 0; i < data_files_.size() && running_.load(std::memory_order_relaxed); ++i) {
-        const auto& file = data_files_[i];
-        if (real_time_) {
-            const double elapsed_data = file.timestamp - first_ts;
-            const auto target_time = start_wall + std::chrono::duration<double>(elapsed_data / rate);
+    while (running_.load(std::memory_order_relaxed) && !queue.empty()) {
+        Message msg = std::move(queue.top());
+        queue.pop();
+
+        if (real_time_ && msg.timestamp > first_ts) {
+            const double elapsed_data = msg.timestamp - first_ts;
+            const auto target_time =
+                start_wall + std::chrono::duration<double>(elapsed_data / rate_multiplier_);
             const auto now = std::chrono::steady_clock::now();
             if (target_time > now) {
                 std::this_thread::sleep_for(target_time - now);
             }
         }
 
-        switch (file.type) {
+        switch (msg.type) {
             case SensorType::Imu:
-                handleImuFile(file.path);
+                handleImuPayload(msg.payload);
                 break;
             case SensorType::Lidar:
-                handleLidarFile(file.path);
+                handleLidarPayload(msg.payload);
                 break;
             default:
-                // GNSS / camera not used in the current pipeline.
                 break;
+        }
+        ++processed;
+
+        Message next_msg;
+        if (loadNextMessage(msg.stream_index, next_msg)) {
+            queue.push(std::move(next_msg));
         }
 
         if (!real_time_) {
@@ -234,7 +346,7 @@ void FileData::playbackLoop() {
 
     finished_.store(true, std::memory_order_relaxed);
     running_.store(false, std::memory_order_relaxed);
-    logi("FileData playback finished.");
+    logi("FileData playback finished. Messages processed: {}", processed);
 }
 
 }  // namespace Feyman_lio

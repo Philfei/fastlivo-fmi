@@ -372,14 +372,6 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
 {
     build_residual_time = 0.0;
     ekf_time = 0.0;
-    // state_ = state_propagat;
-
-    feats_down_size_ = feats_down_body_ ? static_cast<int>(feats_down_body_->size()) : 0;
-    if (feats_down_size_ == 0 || !feats_down_world_ || feats_down_world_->empty())
-    {
-        logw("[StateEstimation] Empty downsampled feature set, skip.");
-        return;
-    }
 
     const double t_state_esti_start = WallTime();
     cross_mat_list_.clear();
@@ -475,10 +467,9 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
             meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
         }
         EKF_stop_flg = false;
-        MD(DIM_STATE, DIM_STATE) K_1;
         auto&& HTz = Hsub_T_R_inv * meas_vec;
         H_T_H.block<6, 6>(0, 0) = Hsub_T_R_inv * Hsub;
-        K_1 = (H_T_H + state_.cov.inverse()).inverse();
+        MD(DIM_STATE, DIM_STATE)&& K_1 = (H_T_H.block<DIM_STATE, DIM_STATE>(0, 0) + state_.cov.block<DIM_STATE, DIM_STATE>(0, 0).inverse()).inverse();
         G.block<DIM_STATE, 6>(0, 0) = K_1.block<DIM_STATE, 6>(0, 0) * H_T_H.block<6, 6>(0, 0);
         auto vec = state_propagat - state_;
         VD(DIM_STATE) solution =
@@ -494,14 +485,14 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
 
         if (!EKF_stop_flg && (rematch_num >= 2 || (iterCount == config_setting_.max_iterations_ - 1)))
         {
-            state_.cov = (I_STATE - G) * state_.cov;
+            state_.cov.block<DIM_STATE, DIM_STATE>(0, 0) = 
+                    (I_STATE.block<DIM_STATE, DIM_STATE>(0, 0) - G.block<DIM_STATE, DIM_STATE>(0, 0)) 
+                    * state_.cov.block<DIM_STATE, DIM_STATE>(0, 0);
             position_last_ = state_.pos;
             EKF_stop_flg = true;
         }
         if (EKF_stop_flg) { break; }
     }
-
-    state_propagat = state_;
 
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
@@ -689,11 +680,11 @@ void VoxelMapManager::build_single_residual(pointWithVar& pv, const VoxelOctoTre
     if (current_octo->plane_ptr_->is_plane_)
     {
         VoxelPlane& plane = *current_octo->plane_ptr_;
-        float dis_to_plane = static_cast<float>(std::fabs(plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_));
-        float dis_to_center = static_cast<float>((plane.center_(0) - p_w(0)) * (plane.center_(0) - p_w(0)) +
-                                                 (plane.center_(1) - p_w(1)) * (plane.center_(1) - p_w(1)) +
-                                                 (plane.center_(2) - p_w(2)) * (plane.center_(2) - p_w(2)));
-        float range_dis = std::sqrt(std::max(0.0f, dis_to_center - dis_to_plane * dis_to_plane));
+        float dis_to_plane = std::fabs(plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_);
+        float dis_to_center = (plane.center_(0) - p_w(0)) * (plane.center_(0) - p_w(0)) +
+                              (plane.center_(1) - p_w(1)) * (plane.center_(1) - p_w(1)) +
+                              (plane.center_(2) - p_w(2)) * (plane.center_(2) - p_w(2));
+        float range_dis = std::sqrt(dis_to_center - dis_to_plane * dis_to_plane);
 
         if (range_dis <= radius_k * plane.radius_)
         {

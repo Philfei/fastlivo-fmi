@@ -36,7 +36,6 @@ struct ImuData {
 struct Point {
     float pos[3] = {0.f, 0.f, 0.f};
     float intensity = 0.f;
-    uint8_t ring = 0;
     float time_offset = 0.f;
 };
 

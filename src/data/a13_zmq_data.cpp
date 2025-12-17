@@ -124,6 +124,12 @@ void A13Data::imuListener() {
             imu.gyr << imu_msg.angular_velocity().x(), imu_msg.angular_velocity().y(), imu_msg.angular_velocity().z();
             imu.ts = ts;
             addImuData(imu);
+
+            if (last_imu_ts != 0.0 && ts - last_imu_ts > imu_interval_thr) {
+                logw("IMU data interval abnormal: {:.6f} s", ts - last_imu_ts);
+            }
+            last_imu_ts = ts;
+
         } catch (const zmq::error_t& e) {
             if (e.num() == ETERM) break; // Context终止
             loge("IMU ZMQ error: {}", e.what());
@@ -206,6 +212,12 @@ void A13Data::lidarListener() {
             // }
 
             addPointCloudData(pointcloud, start_ts);
+
+            if (last_lidar_ts != 0.0 && start_ts - last_lidar_ts > lidar_interval_thr) {
+                logw("LiDAR data interval abnormal: {:.6f} s", start_ts - last_lidar_ts);
+            }
+            last_lidar_ts = start_ts;
+
         } catch (const zmq::error_t& e) {
             if (e.num() == ETERM) break; // Context终止
             loge("LiDAR ZMQ error: {}", e.what());
