@@ -265,12 +265,12 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
             M3D R_i = R_imu_k * Exp(angvel_avr_k, dt);
             V3D T_ei = pos_imu_k + vel_imu_k * dt + 0.5 * acc_imu_k * dt * dt - state.pos;
 
-            V3D P_i(it_pcl->pos[0], it_pcl->pos[1], it_pcl->pos[2]);
+            V3D P_i(it_pcl->x, it_pcl->y, it_pcl->z);
             V3D P_compensate = (extR_Ri * (R_i * (lid_rot_to_imu_ * P_i + lid_offset_to_imu_) + T_ei) - exrR_extT);
 
-            it_pcl->pos[0] = static_cast<float>(P_compensate(0));
-            it_pcl->pos[1] = static_cast<float>(P_compensate(1));
-            it_pcl->pos[2] = static_cast<float>(P_compensate(2));
+            it_pcl->x = static_cast<float>(P_compensate(0));
+            it_pcl->y = static_cast<float>(P_compensate(1));
+            it_pcl->z = static_cast<float>(P_compensate(2));
 
             if (it_pcl == pcl_wait_proc_.begin()) { break; }
         }

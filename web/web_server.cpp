@@ -34,12 +34,12 @@ PointCloudPtr TransformCloudToWorld(const PointCloudPtr& cloud,
 
     transformed->reserve(cloud->size());
     for (const auto& pt : *cloud) {
-        V3D local(pt.pos[0], pt.pos[1], pt.pos[2]);
+        V3D local(pt.x, pt.y, pt.z);
         V3D world = orientation * local + position;
         Point out = pt;
-        out.pos[0] = static_cast<float>(world.x());
-        out.pos[1] = static_cast<float>(world.y());
-        out.pos[2] = static_cast<float>(world.z());
+        out.x = static_cast<float>(world.x());
+        out.y = static_cast<float>(world.y());
+        out.z = static_cast<float>(world.z());
         transformed->push_back(out);
     }
     return transformed;
@@ -681,7 +681,7 @@ std::string WebServer::generateProcessedDataJson() {
     for (size_t i = 0; i < current_feats_down_world_->size(); ++i) {
         const auto& point = current_feats_down_world_->at(i);
         if (i > 0) json << ",";
-        json << "[" << point.pos[0] << "," << point.pos[1] << "," << point.pos[2] << "," << static_cast<int>(point.intensity) << "]";
+        json << "[" << point.x << "," << point.y << "," << point.z << "," << static_cast<int>(point.intensity) << "]";
     }
     json << "],";
 
@@ -690,7 +690,7 @@ std::string WebServer::generateProcessedDataJson() {
     for (size_t i = 0; i < current_feats_down_world_downsampled_->size(); ++i) {
         const auto& point = current_feats_down_world_downsampled_->at(i);
         if (i > 0) json << ",";
-        json << "[" << point.pos[0] << "," << point.pos[1] << "," << point.pos[2] << "," << static_cast<int>(point.intensity) << "]";
+        json << "[" << point.x << "," << point.y << "," << point.z << "," << static_cast<int>(point.intensity) << "]";
     }
     json << "],";
 

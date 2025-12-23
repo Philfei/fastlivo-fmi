@@ -185,10 +185,10 @@ void A13Data::lidarListener() {
             pointcloud->reserve(points.size());
             for (int i = 0; i < points.size(); i += filter_step) {
                 Point p;
-                p.pos[0] = points[i].x();
-                p.pos[1] = points[i].y();
-                p.pos[2] = points[i].z();
-                double dist2 = p.pos[0]*p.pos[0] + p.pos[1]*p.pos[1] + p.pos[2]*p.pos[2];
+                p.x = points[i].x();
+                p.y = points[i].y();
+                p.z = points[i].z();
+                double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
                 if (dist2 >= blind_sqr) {
                     p.intensity = points[i].reflectivity();
                     p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
@@ -199,10 +199,10 @@ void A13Data::lidarListener() {
             // for (int i = 0; i < points.size(); ++i) {
             //     if (IS_VALID_POINT(points[i]) && IS_NORMAL_POINT(points[i].tag())) {
             //         Point p;
-            //         p.pos[0] = points[i].x();
-            //         p.pos[1] = points[i].y();
-            //         p.pos[2] = points[i].z();
-            //         double dist2 = p.pos[0]*p.pos[0] + p.pos[1]*p.pos[1] + p.pos[2]*p.pos[2];
+            //         p.x = points[i].x();
+            //         p.y = points[i].y();
+            //         p.z = points[i].z();
+            //         double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
             //         if (dist2 >= blind_sqr) {
             //             p.intensity = points[i].reflectivity();
             //             p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;

@@ -9,7 +9,7 @@
 
 using namespace Feyman_lio;
 
-#define FEYMAN_LIO_MAKE_ALIGNED_OPERATOR_NEW \
+#define MY_MAKE_ALIGNED_OPERATOR_NEW \
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW \
     using _custom_allocator_type_trait = void;
 
@@ -70,7 +70,7 @@ struct EIGEN_ALIGN16 PointTypeE
         };
         float data_c[4];
     };
-    PCL_MAKE_ALIGNED_OPERATOR_NEW
+    MY_MAKE_ALIGNED_OPERATOR_NEW
 };
 typedef std::vector<PointTypeE, Eigen::aligned_allocator<PointTypeE>> PointCloudE;
 

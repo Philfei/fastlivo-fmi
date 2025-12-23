@@ -32,7 +32,7 @@ bool loadPointCloud(const std::string& path, PointCloud& cloud)
         if (line.empty()) { continue; }
         std::istringstream iss(line);
         Point p;
-        if (!(iss >> p.pos[0] >> p.pos[1] >> p.pos[2] >> p.intensity)) { continue; }
+        if (!(iss >> p.x >> p.y >> p.z >> p.intensity)) { continue; }
         cloud.push_back(p);
     }
     return !cloud.empty();

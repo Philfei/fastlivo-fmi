@@ -10,8 +10,12 @@
 
 namespace Feyman_lio {
 
+#define FEYMAN_LIO_MAKE_ALIGNED_OPERATOR_NEW \
+        EIGEN_MAKE_ALIGNED_OPERATOR_NEW \
+        using _custom_allocator_type_trait = void;
+
 struct Point;
-using PointCloud = std::vector<Point>;
+using PointCloud = std::vector<Point, Eigen::aligned_allocator<Point>>;
 using PointCloudPtr = std::shared_ptr<PointCloud>;
 
 struct ImuData {
@@ -33,10 +37,23 @@ struct ImuData {
     }
 };
 
-struct Point {
-    float pos[3] = {0.f, 0.f, 0.f};
-    float intensity = 0.f;
-    float time_offset = 0.f;
+struct EIGEN_ALIGN16 Point {
+    FEYMAN_LIO_MAKE_ALIGNED_OPERATOR_NEW
+
+    union EIGEN_ALIGN16 {
+        float data[4];
+        struct {
+            float x, y, z;
+        };
+    };
+    union {
+        float data_c[4];
+        struct
+        {
+            float intensity;
+            float time_offset;
+        };
+    };
 };
 
 struct SyncLidarImuData {

@@ -259,10 +259,10 @@ void FileData::handleLidarPayload(const std::string& payload) {
     const int step = std::max(1, point_filter_num_);
     for (int i = 0; i < points.size(); i += step) {
         Point p;
-        p.pos[0] = points[i].x();
-        p.pos[1] = points[i].y();
-        p.pos[2] = points[i].z();
-        const double dist2 = p.pos[0] * p.pos[0] + p.pos[1] * p.pos[1] + p.pos[2] * p.pos[2];
+        p.x = points[i].x();
+        p.y = points[i].y();
+        p.z = points[i].z();
+        const double dist2 = p.x * p.x + p.y * p.y + p.z * p.z;
         if (dist2 < blind_sqr_) {
             continue;
         }

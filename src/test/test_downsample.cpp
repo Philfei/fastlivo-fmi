@@ -1,329 +1,620 @@
-#include "core/lio.h"
-#include "core/common/data_types.h"
-#include "tools/logger.h"
 
+#include "core/common/data_types.h"
+#include "core/lio.h"
+#include "data/read_data.h"
+#include "tools/read_config.h"
+
+#include <Eigen/Core>
+#include <pcl/filters/voxel_grid.h>
+#include <pcl/filters/impl/voxel_grid.hpp>
+#include <pcl/memory.h>
+#include <pcl/point_cloud.h>
+#include <pcl/point_types.h>
+
+#include <algorithm>
 #include <chrono>
-#include <fstream>
+#include <cstdint>
+#include <cmath>
+#include <filesystem>
 #include <iostream>
-#include <random>
+#include <limits>
+#include <memory>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 using namespace Feyman_lio;
 
-namespace {
-
-// 原始的串行降采样实现（作为基准）
-void voxelgridDownsampleBaseline(const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud, double filter_size)
-{
-    if (filter_size < 0.001 || !input_cloud) { return; }
-    if (!trans_cloud) { trans_cloud = std::make_shared<PointCloud>(); }
-
-    std::unordered_map<VOXEL_LOC, Point> feat_map;
-    float loc_xyz[3];
-    for (const Point& p_c : *input_cloud)
-    {
-        for (int j = 0; j < 3; j++)
-        {
-            loc_xyz[j] = p_c.pos[j] / static_cast<float>(filter_size);
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
-        }
-
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
-        auto iter = feat_map.find(position);
-        if (iter == feat_map.end())
-        {
-            Point pp = p_c;
-            pp.time_offset = 1;
-            feat_map[position] = pp;
-        }
-        else
-        {
-            Point& pp = iter->second;
-            pp.pos[0] = (pp.pos[0] * pp.time_offset + p_c.pos[0]) / (pp.time_offset + 1);
-            pp.pos[1] = (pp.pos[1] * pp.time_offset + p_c.pos[1]) / (pp.time_offset + 1);
-            pp.pos[2] = (pp.pos[2] * pp.time_offset + p_c.pos[2]) / (pp.time_offset + 1);
-            pp.time_offset += 1;
-        }
-    }
-
-    trans_cloud->clear();
-    trans_cloud->reserve(feat_map.size());
-    for (auto iter = feat_map.begin(); iter != feat_map.end(); ++iter) { trans_cloud->push_back(iter->second); }
+// 正确的 fast floor：适用于有限浮点数（你已保证无 NaN/Inf）
+static inline int32_t fastFloorToInt(float x) noexcept {
+    int32_t i = static_cast<int32_t>(x);     // toward zero
+    // 若 x 为负且不是整数，则 i > x 成立，需要 -1
+    return i - (static_cast<float>(i) > x);
 }
 
-// 生成测试点云
-PointCloudPtr generateTestPointCloud(size_t num_points, float range = 100.0f)
-{
-    auto cloud = std::make_shared<PointCloud>();
-    cloud->reserve(num_points);
-    
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_real_distribution<float> dis(-range, range);
-    std::uniform_real_distribution<float> intensity_dis(0.0f, 255.0f);
-    
-    for (size_t i = 0; i < num_points; ++i)
-    {
-        Point p;
-        p.pos[0] = dis(gen);
-        p.pos[1] = dis(gen);
-        p.pos[2] = dis(gen);
-        p.intensity = intensity_dis(gen);
-        p.time_offset = 0.0f;
-        cloud->push_back(p);
-    }
-    
-    return cloud;
-}
-
-// 从文件加载点云
-bool loadPointCloudFromFile(const std::string& path, PointCloudPtr& cloud)
-{
-    std::ifstream ifs(path);
-    if (!ifs.is_open())
-    {
-        std::cerr << "Failed to open point cloud file: " << path << std::endl;
-        return false;
-    }
-    
-    cloud = std::make_shared<PointCloud>();
-    std::string line;
-    while (std::getline(ifs, line))
-    {
-        if (line.empty() || line[0] == '#') { continue; }
-        std::istringstream iss(line);
-        Point p;
-        if (!(iss >> p.pos[0] >> p.pos[1] >> p.pos[2] >> p.intensity)) { continue; }
-        // 尝试读取time_offset，如果存在
-        if (!(iss >> p.time_offset))
-        {
-            p.time_offset = 0.0f;
-        }
-        cloud->push_back(p);
-    }
-    
-    return !cloud->empty();
-}
-
-// 保存点云到文件
-bool savePointCloudToFile(const std::string& path, const PointCloudPtr& cloud)
-{
-    std::ofstream ofs(path);
-    if (!ofs.is_open())
-    {
-        std::cerr << "Failed to open output file: " << path << std::endl;
-        return false;
-    }
-    
-    ofs << "# x y z intensity time_offset\n";
-    for (const auto& p : *cloud)
-    {
-        ofs << p.pos[0] << " " << p.pos[1] << " " << p.pos[2] << " " 
-            << p.intensity << " " << p.time_offset << "\n";
-    }
-    
-    return true;
-}
-
-// 计算点云之间的差异
-struct CloudDiffStats
-{
-    double max_distance = 0.0;
-    double mean_distance = 0.0;
-    double rmse = 0.0;
-    size_t point_count = 0;
-    double voxel_match_rate = 0.0;  // 体素匹配率
+struct Accum2 {
+    float sx, sy, sz;
+    float si, st;
+    uint32_t n;
 };
 
-CloudDiffStats comparePointClouds(const PointCloudPtr& cloud1, const PointCloudPtr& cloud2, double filter_size)
-{
-    CloudDiffStats stats;
-    if (!cloud1 || !cloud2 || cloud1->empty() || cloud2->empty())
-    {
-        return stats;
-    }
-    
-    // 构建体素映射来比较
-    std::unordered_map<VOXEL_LOC, Point> voxel_map1;
-    std::unordered_map<VOXEL_LOC, Point> voxel_map2;
-    
-    float loc_xyz[3];
-    for (const Point& p : *cloud1)
-    {
-        for (int j = 0; j < 3; j++)
-        {
-            loc_xyz[j] = p.pos[j] / static_cast<float>(filter_size);
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
-        }
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
-        voxel_map1[position] = p;
-    }
-    
-    for (const Point& p : *cloud2)
-    {
-        for (int j = 0; j < 3; j++)
-        {
-            loc_xyz[j] = p.pos[j] / static_cast<float>(filter_size);
-            if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0f; }
-        }
-        VOXEL_LOC position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
-        voxel_map2[position] = p;
-    }
-    
-    // 计算体素匹配率
-    size_t matching_voxels = 0;
-    for (const auto& kv : voxel_map1)
-    {
-        if (voxel_map2.find(kv.first) != voxel_map2.end())
-        {
-            matching_voxels++;
-        }
-    }
-    
-    stats.voxel_match_rate = static_cast<double>(matching_voxels) / std::max(voxel_map1.size(), voxel_map2.size());
-    stats.point_count = std::max(cloud1->size(), cloud2->size());
-    
-    return stats;
+static inline uint64_t packKey21(int32_t ix, int32_t iy, int32_t iz) noexcept {
+    constexpr int32_t BIAS = 1 << 20;
+    const uint64_t x = static_cast<uint64_t>(ix + BIAS) & ((1u << 21) - 1u);
+    const uint64_t y = static_cast<uint64_t>(iy + BIAS) & ((1u << 21) - 1u);
+    const uint64_t z = static_cast<uint64_t>(iz + BIAS) & ((1u << 21) - 1u);
+    return x | (y << 21) | (z << 42);
 }
 
-// 性能测试函数
-struct PerformanceResult
-{
-    double baseline_time_ms = 0.0;
-    double optimized_time_ms = 0.0;
-    double speedup = 0.0;
-    size_t input_points = 0;
-    size_t output_points = 0;
-    CloudDiffStats diff_stats;
+struct KeyHash {
+    size_t operator()(uint64_t v) const noexcept {
+        v += 0x9e3779b97f4a7c15ULL;
+        v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
+        v = v ^ (v >> 31);
+        return static_cast<size_t>(v);
+    }
 };
 
-PerformanceResult benchmarkDownsample(const PointCloudPtr& input_cloud, double filter_size, Odom& odom)
+inline void voxelgrid_downsample_fast(
+    const PointCloud& in,
+    float leaf,
+    PointCloud& out)
 {
-    PerformanceResult result;
-    result.input_points = input_cloud->size();
-    
-    // 测试基准版本
-    PointCloudPtr output_baseline;
-    auto start = std::chrono::high_resolution_clock::now();
-    voxelgridDownsampleBaseline(input_cloud, output_baseline, filter_size);
-    auto end = std::chrono::high_resolution_clock::now();
-    result.baseline_time_ms = std::chrono::duration<double, std::milli>(end - start).count();
-    
-    // 测试优化版本
-    PointCloudPtr output_optimized;
-    start = std::chrono::high_resolution_clock::now();
-    odom.voxelgridDownsample(input_cloud, output_optimized, filter_size);
-    end = std::chrono::high_resolution_clock::now();
-    result.optimized_time_ms = std::chrono::duration<double, std::milli>(end - start).count();
-    
-    result.speedup = result.baseline_time_ms / result.optimized_time_ms;
-    result.output_points = output_optimized->size();
-    
-    // 比较结果差异
-    result.diff_stats = comparePointClouds(output_baseline, output_optimized, filter_size);
-    
-    return result;
-}
+    out.clear();
+    const size_t N = in.size();
+    if (N == 0) return;
 
-} // namespace
+    if (!(leaf > 0.0f)) { out = in; return; }
 
-int main(int argc, char* argv[])
-{
-    fmtlog::setLogLevel(fmtlog::LogLevel::OFF);
-    
-    std::cout << "=== 降采样性能测试 ===\n";
-    
-    // 创建Odom实例（需要配置）
-    LioConfig config;
-    config.filter_size_surf = 0.1;
-    Odom odom(config);
-    
-    // 测试不同规模的点云
-    std::vector<size_t> test_sizes = {1000, 5000, 10000, 50000, 100000, 200000};
-    std::vector<double> test_voxel_sizes = {0.05, 0.1, 0.2, 0.5};
-    
-    std::cout << "\n--- 生成点云测试 ---\n";
-    for (size_t num_points : test_sizes)
-    {
-        std::cout << "\n测试点云大小: " << num_points << "\n";
-        auto test_cloud = generateTestPointCloud(num_points);
-        
-        for (double voxel_size : test_voxel_sizes)
-        {
-            std::cout << "  体素大小: " << voxel_size << " -> ";
-            auto result = benchmarkDownsample(test_cloud, voxel_size, odom);
-            
-            std::cout << "输入: " << result.input_points 
-                      << ", 输出: " << result.output_points
-                      << ", 基准: " << result.baseline_time_ms << "ms"
-                      << ", 优化: " << result.optimized_time_ms << "ms"
-                      << ", 加速比: " << result.speedup << "x"
-                      << ", 体素匹配率: " << result.diff_stats.voxel_match_rate * 100 << "%\n";
+    const float inv = 1.0f / leaf;
+
+    std::unordered_map<uint64_t, Accum2, KeyHash> mp;
+    mp.reserve(N / 2);
+    mp.max_load_factor(0.7f);
+
+    for (const Point& p : in) {
+        const int32_t ix = fastFloorToInt(p.x * inv);
+        const int32_t iy = fastFloorToInt(p.y * inv);
+        const int32_t iz = fastFloorToInt(p.z * inv);
+        const uint64_t key = packKey21(ix, iy, iz);
+
+        auto [it, inserted] = mp.try_emplace(
+            key, Accum2{p.x, p.y, p.z, p.intensity, p.time_offset, 1u});
+        if (!inserted) {
+            Accum2& a = it->second;
+            a.sx += p.x;
+            a.sy += p.y;
+            a.sz += p.z;
+            a.si += p.intensity;
+            a.st += p.time_offset;
+            a.n += 1u;
         }
     }
-    
-    // 如果提供了真实点云文件，也进行测试
-    if (argc > 1)
-    {
-        std::string input_file = argv[1];
-        std::cout << "\n--- 真实点云测试 ---\n";
-        std::cout << "加载点云文件: " << input_file << "\n";
-        
-        PointCloudPtr real_cloud;
-        if (loadPointCloudFromFile(input_file, real_cloud))
-        {
-            std::cout << "成功加载 " << real_cloud->size() << " 个点\n";
-            
-            for (double voxel_size : test_voxel_sizes)
-            {
-                std::cout << "体素大小: " << voxel_size << " -> ";
-                auto result = benchmarkDownsample(real_cloud, voxel_size, odom);
-                
-                std::cout << "输入: " << result.input_points 
-                          << ", 输出: " << result.output_points
-                          << ", 基准: " << result.baseline_time_ms << "ms"
-                          << ", 优化: " << result.optimized_time_ms << "ms"
-                          << ", 加速比: " << result.speedup << "x"
-                          << ", 体素匹配率: " << result.diff_stats.voxel_match_rate * 100 << "%\n";
-                
-                // 保存结果点云用于可视化对比
-                PointCloudPtr output_optimized;
-                odom.voxelgridDownsample(real_cloud, output_optimized, voxel_size);
-                
-                std::string output_file = "downsample_result_voxel" + std::to_string(int(voxel_size*100)) + ".txt";
-                if (savePointCloudToFile(output_file, output_optimized))
-                {
-                    std::cout << "  结果已保存到: " << output_file << "\n";
-                }
+
+    out.reserve(mp.size());
+    for (const auto& kv : mp) {
+        const Accum2& a = kv.second;
+        const float invn = 1.0f / static_cast<float>(a.n);
+
+        Point q{};
+        q.x = a.sx * invn;
+        q.y = a.sy * invn;
+        q.z = a.sz * invn;
+        q.intensity = a.si * invn;
+        q.time_offset = a.st * invn;
+        out.emplace_back(q);
+    }
+}
+
+inline PointCloudPtr voxelgrid_downsample_fast(const PointCloudPtr& in, float leaf) {
+    auto out = std::make_shared<PointCloud>();
+    if (!in) return out;
+    voxelgrid_downsample_fast(*in, leaf, *out);
+    return out;
+}
+
+inline void toPclPointCloud(
+    const PointCloud& in,
+    pcl::PointCloud<pcl::PointXYZI>& out)
+{
+    const size_t N = in.size();
+    out.clear();
+    out.reserve(N);
+    for (size_t i = 0; i < N; ++i) {
+        const auto& p = in[i];
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+            continue;
+        }
+        pcl::PointXYZI q;
+        q.x = p.x;
+        q.y = p.y;
+        q.z = p.z;
+        q.intensity = p.intensity;
+        q.data[3] = 1.0f;
+        out.points.emplace_back(q);
+    }
+    out.width = static_cast<uint32_t>(out.size());
+    out.height = 1;
+    out.is_dense = false;
+}
+
+inline void voxelgrid_downsample_pcl(
+    const pcl::PointCloud<pcl::PointXYZI>::ConstPtr& in,
+    float leaf,
+    pcl::PointCloud<pcl::PointXYZI>::Ptr& out)
+{
+    out->clear();
+
+    pcl::VoxelGrid<pcl::PointXYZI> vox;
+    vox.setLeafSize(leaf, leaf, leaf);
+    vox.setInputCloud(in);
+    vox.setDownsampleAllData(false);
+
+    vox.filter(*out);
+}
+
+class VoxelGridDownsampler {
+private:
+    struct VoxelKey {
+        int64_t x, y, z;
+
+        struct Hash {
+            size_t operator()(const VoxelKey& key) const {
+                const size_t p1 = 73856093u;
+                const size_t p2 = 19349663u;
+                const size_t p3 = 83492791u;
+                return ((static_cast<size_t>(key.x) * p1) ^
+                        (static_cast<size_t>(key.y) * p2) ^
+                        (static_cast<size_t>(key.z) * p3));
+            }
+        };
+
+        bool operator==(const VoxelKey& other) const {
+            return x == other.x && y == other.y && z == other.z;
+        }
+    };
+
+    struct VoxelData {
+        Eigen::Vector3f sum{0.0f, 0.0f, 0.0f};
+        float sum_intensity = 0.0f;
+        // float sum_time_offset = 0.0f;
+        int count = 0;
+
+        void addPoint(const Point& point) {
+            sum += Eigen::Vector3f(point.x, point.y, point.z);
+            sum_intensity += point.intensity;
+            // sum_time_offset += point.time_offset;
+            ++count;
+        }
+
+        Point getCentroid() const {
+            Point centroid;
+            const float inv_count = 1.0f / static_cast<float>(count);
+            centroid.x = sum.x() * inv_count;
+            centroid.y = sum.y() * inv_count;
+            centroid.z = sum.z() * inv_count;
+            centroid.intensity = sum_intensity * inv_count;
+            // centroid.time_offset = sum_time_offset * inv_count;
+            return centroid;
+        }
+    };
+
+public:
+    PointCloudPtr downsample(const PointCloud& input_cloud, float voxel_size) {
+        if (input_cloud.empty() || voxel_size <= 0.0f) {
+            return std::make_shared<PointCloud>();
+        }
+
+        const float inv_voxel_size = 1.0f / voxel_size;
+        std::unordered_map<VoxelKey, VoxelData, VoxelKey::Hash> voxel_map;
+        voxel_map.reserve(input_cloud.size());
+
+        for (const auto& point : input_cloud) {
+            VoxelKey key;
+            key.x = static_cast<int64_t>(std::floor(point.x * inv_voxel_size));
+            key.y = static_cast<int64_t>(std::floor(point.y * inv_voxel_size));
+            key.z = static_cast<int64_t>(std::floor(point.z * inv_voxel_size));
+            voxel_map[key].addPoint(point);
+        }
+
+        auto output_cloud = std::make_shared<PointCloud>();
+        output_cloud->reserve(voxel_map.size());
+        for (const auto& kv : voxel_map) {
+            output_cloud->push_back(kv.second.getCentroid());
+        }
+
+        return output_cloud;
+    }
+
+    PointCloudPtr downsampleEfficient(const PointCloud& input_cloud, float voxel_size) {
+        if (input_cloud.empty() || voxel_size <= 0.0f) {
+            return std::make_shared<PointCloud>();
+        }
+
+        const float inv_voxel_size = 1.0f / voxel_size;
+
+        struct VoxelInfo {
+            size_t output_index = 0;
+            VoxelData data;
+        };
+
+        std::unordered_map<VoxelKey, VoxelInfo, VoxelKey::Hash> voxel_map;
+        voxel_map.reserve(input_cloud.size());
+
+        auto output_cloud = std::make_shared<PointCloud>();
+        output_cloud->reserve(input_cloud.size());
+
+        for (const auto& point : input_cloud) {
+            VoxelKey key;
+            key.x = static_cast<int64_t>(std::floor(point.x * inv_voxel_size));
+            key.y = static_cast<int64_t>(std::floor(point.y * inv_voxel_size));
+            key.z = static_cast<int64_t>(std::floor(point.z * inv_voxel_size));
+
+            auto it = voxel_map.find(key);
+            if (it == voxel_map.end()) {
+                VoxelInfo info;
+                info.output_index = output_cloud->size();
+                info.data.addPoint(point);
+                voxel_map[key] = info;
+                output_cloud->push_back(point);
+            } else {
+                it->second.data.addPoint(point);
+                Point& centroid = (*output_cloud)[it->second.output_index];
+                const auto& data = it->second.data;
+                const float inv_count = 1.0f / static_cast<float>(data.count);
+                centroid.x = data.sum.x() * inv_count;
+                centroid.y = data.sum.y() * inv_count;
+                centroid.z = data.sum.z() * inv_count;
+                centroid.intensity = data.sum_intensity * inv_count;
+                // centroid.time_offset = data.sum_time_offset * inv_count;
             }
         }
-        else
-        {
-            std::cerr << "无法加载点云文件: " << input_file << "\n";
+
+        return output_cloud;
+    }
+
+    PointCloudPtr downsampleFinalOptimized(const PointCloud& input_cloud, float voxel_size) {
+        if (input_cloud.empty() || voxel_size <= 0.0f) {
+            return std::make_shared<PointCloud>();
+        }
+
+        const float inv_voxel_size = 1.0f / voxel_size;
+
+        struct SimpleVoxel {
+            float sum[5];
+            int count = 0;
+            int output_idx = -1;
+        };
+
+        auto computeKey = [&](float x, float y, float z) -> int64_t {
+            const int64_t ix = static_cast<int64_t>(x * inv_voxel_size);
+            const int64_t iy = static_cast<int64_t>(y * inv_voxel_size);
+            const int64_t iz = static_cast<int64_t>(z * inv_voxel_size);
+            return (ix << 42) ^ (iy << 21) ^ iz;
+        };
+
+        std::unordered_map<int64_t, SimpleVoxel> voxel_map;
+        voxel_map.reserve(input_cloud.size());
+
+        auto output_cloud = std::make_shared<PointCloud>();
+        output_cloud->reserve(input_cloud.size());
+
+        for (const auto& point : input_cloud) {
+            const int64_t key = computeKey(point.x, point.y, point.z);
+
+            auto it = voxel_map.find(key);
+            if (it != voxel_map.end()) {
+                SimpleVoxel& voxel = it->second;
+                voxel.sum[0] += point.x;
+                voxel.sum[1] += point.y;
+                voxel.sum[2] += point.z;
+                voxel.sum[3] += point.intensity;
+                voxel.sum[4] += point.time_offset;
+                ++voxel.count;
+
+                Point& centroid = (*output_cloud)[voxel.output_idx];
+                const float inv_count = 1.0f / static_cast<float>(voxel.count);
+                centroid.x = voxel.sum[0] * inv_count;
+                centroid.y = voxel.sum[1] * inv_count;
+                centroid.z = voxel.sum[2] * inv_count;
+                centroid.intensity = voxel.sum[3] * inv_count;
+                centroid.time_offset = voxel.sum[4] * inv_count;
+            } else {
+                SimpleVoxel voxel{};
+                voxel.sum[0] = point.x;
+                voxel.sum[1] = point.y;
+                voxel.sum[2] = point.z;
+                voxel.sum[3] = point.intensity;
+                voxel.sum[4] = point.time_offset;
+                voxel.count = 1;
+                voxel.output_idx = static_cast<int>(output_cloud->size());
+
+                voxel_map[key] = voxel;
+                output_cloud->push_back(point);
+            }
+        }
+
+        return output_cloud;
+    }
+
+};
+
+namespace {
+struct AppOptions {
+    std::string cfg_path{"./config/a13.yaml"};
+    std::string data_dir;
+    bool real_time_playback{false};
+    double playback_rate{1.0};
+    float leaf_size{0.0f};
+    int max_frames{0};
+    bool show_help{false};
+    bool parse_error{false};
+};
+
+void printUsage(const char* program)
+{
+    std::cout << "Usage: " << program
+              << " -d data_dir [-c config_path] [--real-time] [--rate playback_rate]"
+                 " [--leaf leaf_size] [--frames max_frames]\n";
+}
+
+AppOptions parseArgs(int argc, char** argv)
+{
+    AppOptions opts;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "-c" || arg == "--config") && i + 1 < argc) {
+            opts.cfg_path = argv[++i];
+        } else if ((arg == "-d" || arg == "--data-dir") && i + 1 < argc) {
+            opts.data_dir = argv[++i];
+        } else if (arg == "--real-time") {
+            opts.real_time_playback = true;
+        } else if ((arg == "-r" || arg == "--rate") && i + 1 < argc) {
+            opts.playback_rate = std::stod(argv[++i]);
+        } else if ((arg == "-l" || arg == "--leaf") && i + 1 < argc) {
+            opts.leaf_size = std::stof(argv[++i]);
+        } else if ((arg == "-n" || arg == "--frames") && i + 1 < argc) {
+            opts.max_frames = std::stoi(argv[++i]);
+        } else if (arg == "-h" || arg == "--help") {
+            opts.show_help = true;
+        } else {
+            std::cerr << "Unknown argument: " << arg << std::endl;
+            opts.parse_error = true;
+            break;
         }
     }
-    
-    // 多线程扩展性测试
-#ifdef _OPENMP
-    std::cout << "\n--- OpenMP 扩展性测试 ---\n";
-    auto large_cloud = generateTestPointCloud(100000);
-    int max_threads = omp_get_max_threads();
-    
-    for (int num_threads = 1; num_threads <= max_threads; num_threads *= 2)
-    {
-        omp_set_num_threads(num_threads);
-        auto start = std::chrono::high_resolution_clock::now();
-        
-        PointCloudPtr output;
-        odom.voxelgridDownsample(large_cloud, output, 0.1);
-        
-        auto end = std::chrono::high_resolution_clock::now();
-        double time_ms = std::chrono::duration<double, std::milli>(end - start).count();
-        
-        std::cout << "线程数: " << num_threads << ", 时间: " << time_ms << "ms\n";
+    return opts;
+}
+
+struct DownsampleStats {
+    size_t frames = 0;
+    size_t total_in = 0;
+    size_t total_fast = 0;
+    size_t total_lio = 0;
+    size_t total_pcl = 0;
+    size_t total_hash = 0;
+    size_t total_eff = 0;
+    size_t total_final = 0;
+    double fast_ms = 0.0;
+    double lio_ms = 0.0;
+    double pcl_ms = 0.0;
+    double hash_ms = 0.0;
+    double eff_ms = 0.0;
+    double final_ms = 0.0;
+    double fast_min_ms = std::numeric_limits<double>::infinity();
+    double fast_max_ms = 0.0;
+    double lio_min_ms = std::numeric_limits<double>::infinity();
+    double lio_max_ms = 0.0;
+    double pcl_min_ms = std::numeric_limits<double>::infinity();
+    double pcl_max_ms = 0.0;
+    double hash_min_ms = std::numeric_limits<double>::infinity();
+    double hash_max_ms = 0.0;
+    double eff_min_ms = std::numeric_limits<double>::infinity();
+    double eff_max_ms = 0.0;
+    double final_min_ms = std::numeric_limits<double>::infinity();
+    double final_max_ms = 0.0;
+    size_t frames_hash = 0;
+    size_t frames_eff = 0;
+    size_t frames_final = 0;
+};
+
+double toMs(std::chrono::steady_clock::duration d)
+{
+    return std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(d).count();
+}
+
+inline void updateMinMax(double value, double& min_v, double& max_v)
+{
+    min_v = std::min(min_v, value);
+    max_v = std::max(max_v, value);
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+    AppOptions opts = parseArgs(argc, argv);
+    if (opts.show_help) {
+        printUsage(argv[0]);
+        return 0;
     }
-#endif
-    
-    std::cout << "\n=== 测试完成 ===\n";
+    if (opts.parse_error) {
+        printUsage(argv[0]);
+        return -1;
+    }
+    if (opts.data_dir.empty()) {
+        std::cerr << "Data directory is required. Use -d to specify." << std::endl;
+        return -1;
+    }
+    if (!std::filesystem::exists(opts.data_dir)) {
+        std::cerr << "Data directory does not exist: " << opts.data_dir << std::endl;
+        return -1;
+    }
+    if (opts.playback_rate <= 0.0) { opts.playback_rate = 1.0; }
+
+    LioConfig config;
+    if (!ReadConfig(opts.cfg_path, config)) {
+        std::cerr << "Failed to read config file: " << opts.cfg_path << std::endl;
+        return -1;
+    }
+
+    float leaf = opts.leaf_size > 0.0f ? opts.leaf_size : static_cast<float>(config.filter_size_surf);
+    if (!(leaf > 0.0f)) {
+        std::cerr << "Invalid leaf size: " << leaf << std::endl;
+        return -1;
+    }
+
+    FileData data(opts.data_dir, config, opts.real_time_playback, opts.playback_rate);
+    data.start();
+
+    SyncLidarImuData sync_data;
+    DownsampleStats stats;
+    PointCloud fast_out;
+    PointCloudPtr lio_out(new PointCloud());
+    auto pcl_in = pcl::make_shared<pcl::PointCloud<pcl::PointXYZI>>();
+    auto pcl_out_ptr = pcl::make_shared<pcl::PointCloud<pcl::PointXYZI>>();
+    Odom odom;
+    VoxelGridDownsampler downsampler;
+
+    int idle_after_finish = 0;
+    const int idle_finish_limit = 200;
+
+    while (true) {
+        if (!data.getSyncLidarImuData(sync_data)) {
+            if (data.finished()) {
+                if (++idle_after_finish > idle_finish_limit) {
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+        idle_after_finish = 0;
+        if (!sync_data.pointcloud || sync_data.pointcloud->empty()) {
+            continue;
+        }
+        if (opts.max_frames > 0 && stats.frames >= static_cast<size_t>(opts.max_frames)) {
+            break;
+        }
+
+        const auto& cloud = *sync_data.pointcloud;
+        const auto t0 = std::chrono::steady_clock::now();
+        voxelgrid_downsample_fast(cloud, leaf, fast_out);
+        const auto t1 = std::chrono::steady_clock::now();
+
+        toPclPointCloud(cloud, *pcl_in);
+        const auto t2 = std::chrono::steady_clock::now();
+        voxelgrid_downsample_pcl(pcl_in, leaf, pcl_out_ptr);
+        const auto t3 = std::chrono::steady_clock::now();
+
+        const auto t4 = std::chrono::steady_clock::now();
+        odom.voxelgridDownsample(sync_data.pointcloud, lio_out, leaf);
+        const auto t5 = std::chrono::steady_clock::now();
+
+        const auto t6 = std::chrono::steady_clock::now();
+        auto hash_out = downsampler.downsample(cloud, leaf);
+        const auto t7 = std::chrono::steady_clock::now();
+
+        const auto t8 = std::chrono::steady_clock::now();
+        auto eff_out = downsampler.downsampleEfficient(cloud, leaf);
+        const auto t9 = std::chrono::steady_clock::now();
+
+        const auto t10 = std::chrono::steady_clock::now();
+        auto final_out = downsampler.downsampleFinalOptimized(cloud, leaf);
+        const auto t11 = std::chrono::steady_clock::now();
+
+
+        stats.frames += 1;
+        stats.total_in += cloud.size();
+        stats.total_fast += fast_out.size();
+        stats.total_lio += lio_out ? lio_out->size() : 0;
+        stats.total_pcl += pcl_out_ptr ? pcl_out_ptr->size() : 0;
+        const double fast_ms = toMs(t1 - t0);
+        const double pcl_ms = toMs(t3 - t2);
+        const double lio_ms = toMs(t5 - t4);
+        stats.fast_ms += fast_ms;
+        stats.pcl_ms += pcl_ms;
+        stats.lio_ms += lio_ms;
+        updateMinMax(fast_ms, stats.fast_min_ms, stats.fast_max_ms);
+        updateMinMax(pcl_ms, stats.pcl_min_ms, stats.pcl_max_ms);
+        updateMinMax(lio_ms, stats.lio_min_ms, stats.lio_max_ms);
+
+        if (hash_out) {
+            const double hash_ms = toMs(t7 - t6);
+            stats.frames_hash += 1;
+            stats.total_hash += hash_out->size();
+            stats.hash_ms += hash_ms;
+            updateMinMax(hash_ms, stats.hash_min_ms, stats.hash_max_ms);
+        }
+        if (eff_out) {
+            const double eff_ms = toMs(t9 - t8);
+            stats.frames_eff += 1;
+            stats.total_eff += eff_out->size();
+            stats.eff_ms += eff_ms;
+            updateMinMax(eff_ms, stats.eff_min_ms, stats.eff_max_ms);
+        }
+        if (final_out) {
+            const double final_ms = toMs(t11 - t10);
+            stats.frames_final += 1;
+            stats.total_final += final_out->size();
+            stats.final_ms += final_ms;
+            updateMinMax(final_ms, stats.final_min_ms, stats.final_max_ms);
+        }
+
+
+    }
+
+    data.stop();
+
+    if (stats.frames == 0) {
+        std::cout << "No frames processed." << std::endl;
+        return 0;
+    }
+
+    const double avg_fast = stats.fast_ms / static_cast<double>(stats.frames);
+    const double avg_pcl = stats.pcl_ms / static_cast<double>(stats.frames);
+    const double avg_lio = stats.lio_ms / static_cast<double>(stats.frames);
+    const double avg_hash = stats.frames_hash > 0
+        ? stats.hash_ms / static_cast<double>(stats.frames_hash) : 0.0;
+    const double avg_eff = stats.frames_eff > 0
+        ? stats.eff_ms / static_cast<double>(stats.frames_eff) : 0.0;
+    const double avg_final = stats.frames_final > 0
+        ? stats.final_ms / static_cast<double>(stats.frames_final) : 0.0;
+    const double speedup = stats.fast_ms > 0.0 ? (stats.pcl_ms / stats.fast_ms) : 0.0;
+    const double speedup_lio = stats.fast_ms > 0.0 ? (stats.lio_ms / stats.fast_ms) : 0.0;
+    const double avg_in = static_cast<double>(stats.total_in) / static_cast<double>(stats.frames);
+    const double avg_fast_out = static_cast<double>(stats.total_fast) / static_cast<double>(stats.frames);
+    const double avg_pcl_out = static_cast<double>(stats.total_pcl) / static_cast<double>(stats.frames);
+    const double avg_lio_out = static_cast<double>(stats.total_lio) / static_cast<double>(stats.frames);
+    const double avg_hash_out = stats.frames_hash > 0
+        ? static_cast<double>(stats.total_hash) / static_cast<double>(stats.frames_hash) : 0.0;
+    const double avg_eff_out = stats.frames_eff > 0
+        ? static_cast<double>(stats.total_eff) / static_cast<double>(stats.frames_eff) : 0.0;
+    const double avg_final_out = stats.frames_final > 0
+        ? static_cast<double>(stats.total_final) / static_cast<double>(stats.frames_final) : 0.0;
+
+    std::cout << "Frames: " << stats.frames << "\n"
+              << "Leaf size: " << leaf << "\n"
+              << "Avg input points: " << avg_in << "\n"
+              << "Avg output points (fast): " << avg_fast_out << "\n"
+              << "Avg output points (lio): " << avg_lio_out << "\n"
+              << "Avg output points (pcl): " << avg_pcl_out << "\n"
+              << "Avg output points (hash): " << avg_hash_out << "\n"
+              << "Avg output points (efficient): " << avg_eff_out << "\n"
+              << "Avg output points (final): " << avg_final_out << "\n"
+              << "Avg time per frame (fast): " << avg_fast << " ms\n"
+              << "Avg time per frame (lio): " << avg_lio << " ms\n"
+              << "Avg time per frame (pcl): " << avg_pcl << " ms\n"
+              << "Avg time per frame (hash): " << avg_hash << " ms\n"
+              << "Avg time per frame (efficient): " << avg_eff << " ms\n"
+              << "Avg time per frame (final): " << avg_final << " ms\n"
+              << "Min/Max time (fast): " << stats.fast_min_ms << " / " << stats.fast_max_ms << " ms\n"
+              << "Min/Max time (lio): " << stats.lio_min_ms << " / " << stats.lio_max_ms << " ms\n"
+              << "Min/Max time (pcl): " << stats.pcl_min_ms << " / " << stats.pcl_max_ms << " ms\n"
+              << "Min/Max time (hash): " << stats.hash_min_ms << " / " << stats.hash_max_ms << " ms\n"
+              << "Min/Max time (efficient): " << stats.eff_min_ms << " / " << stats.eff_max_ms << " ms\n"
+              << "Min/Max time (final): " << stats.final_min_ms << " / " << stats.final_max_ms << " ms\n"
+              << "PCL/Fast time ratio: " << speedup << "\n"
+              << "LIO/Fast time ratio: " << speedup_lio << "\n";
     return 0;
 }

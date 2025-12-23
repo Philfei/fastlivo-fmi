@@ -3,6 +3,7 @@
 
 #include "imu.h"
 #include "voxel_map.h"
+#include "common/voxel_key.h"
 
 #include <fstream>
 #include <memory>
@@ -28,6 +29,9 @@ public:
     void update(SyncLidarImuData& data);
 
     void voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr &trans_cloud, double filter_size);
+
+    void voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointCloudPtr &trans_cloud, 
+                                    double filter_size);
 
     const LioState& getState() const { return state_; }
     const PointCloudPtr& getFeatsDownWorld() const { return feats_down_world_; }

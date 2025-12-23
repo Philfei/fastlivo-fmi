@@ -8,6 +8,7 @@
 #include "common/lio_config.h"
 #include "common/lio_state.h"
 #include "common/lio_types.h"
+#include "common/voxel_key.h"
 #include "core/math.hpp"
 
 #include <mutex>

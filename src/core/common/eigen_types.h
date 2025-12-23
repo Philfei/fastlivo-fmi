@@ -28,6 +28,8 @@ using M6D = Eigen::Matrix<double, 6, 6>;
 using M6F = Eigen::Matrix<float, 6, 6>;
 using Quaterniond = Eigen::Quaterniond;
 using Quaternionf = Eigen::Quaternionf;
+using V3FMap = Eigen::Map<V3F>;
+using V3FMapConst = const Eigen::Map<const V3F>;
 }
 
 

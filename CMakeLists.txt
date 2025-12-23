@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(fastlivo_fmi LANGUAGES CXX)
+project(fastlivo_fmi LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,11 +8,37 @@ set(CMAKE_BUILD_TYPE "Release")
 
 option(BUILD_TESTS "Build test executables" OFF)
 
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# Specific settings for Release build
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+    # 64-bit ARM optimizations (e.g., RK3588 and Jetson Orin NX)
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mcpu=native -mtune=native -ffast-math")
+    message(STATUS "Using 64-bit ARM optimizations: -O3 -mcpu=native -mtune=native -ffast-math")
+  else()
+    # 32-bit ARM optimizations with NEON support
+    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mcpu=native -mtune=native -mfpu=neon -ffast-math")
+    message(STATUS "Using 32-bit ARM optimizations: -O3 -mcpu=native -mtune=native -mfpu=neon -ffast-math")
+  endif()
+  add_definitions(-DARM_ARCH)
+else()
+  # x86-64 (Intel/AMD) optimizations
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops")
+  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops") 
+  add_definitions(-DX86_ARCH)
+endif()
+
 
 find_package(Protobuf REQUIRED)
 find_package(Threads REQUIRED)
 find_package(PkgConfig)
+find_package(mimalloc QUIET)
+if(mimalloc_FOUND)
+    message(STATUS "mimalloc found")
+else()
+    message(STATUS "mimalloc not found, proceeding without it")
+endif()
 
 set(ZMQ_LIBS "")
 set(ZMQ_INCLUDES "")
@@ -132,86 +158,38 @@ target_link_libraries(fastlivo-fmi PRIVATE
     Threads::Threads
 )
 
+# Link mimalloc if found
+if(mimalloc_FOUND)
+  target_link_libraries(fastlivo-fmi mimalloc)
+endif()
+
 if(BUILD_TESTS)
-    add_executable(test_imu
-        src/test/test_imu.cpp
-        src/core/imu.cpp
-    )
-    target_include_directories(test_imu PRIVATE
+    find_package(PCL REQUIRED)
+    add_executable(test_pointcloud src/test/test_pointcloud.cpp)
+    target_include_directories(test_pointcloud PRIVATE
         thirdparty
         ${CMAKE_SOURCE_DIR}
         src
         src/core
         src/core/common
-        src/data
-        src/tools
-        ${PROTO_GEN_DIR}
-        thirdparty/fmtlog
-        thirdparty/fmtlog/fmt/include
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
     )
-    target_link_libraries(test_imu PRIVATE
+    target_link_libraries(test_pointcloud PRIVATE
         fmtlog_ext
         Threads::Threads
+        ${PCL_LIBRARIES}
     )
 
-    add_executable(test_voxel_map
-        src/test/test_voxel_map.cpp
-        src/core/voxel_map.cpp
-        src/tools/logger.cpp
-    )
-    target_include_directories(test_voxel_map PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-        src/data
-        src/tools
-        ${PROTO_GEN_DIR}
-        thirdparty/fmtlog
-        thirdparty/fmtlog/fmt/include
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    )
-    target_link_libraries(test_voxel_map PRIVATE
-        fmtlog_ext
-        Threads::Threads
-    )
-
-    add_executable(test_state_estimation
-        src/test/test_state_estimation.cpp
-        src/core/voxel_map.cpp
-        src/tools/logger.cpp
-    )
-    target_include_directories(test_state_estimation PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-        src/data
-        src/tools
-        ${PROTO_GEN_DIR}
-        thirdparty/fmtlog
-        thirdparty/fmtlog/fmt/include
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    )
-    target_link_libraries(test_state_estimation PRIVATE
-        fmtlog_ext
-        Threads::Threads
-    )
-
-    add_executable(test_imu_state
-        src/test/test_imu_state.cpp
+    add_executable(test_downsample
+        src/test/test_downsample.cpp
         src/core/imu.cpp
         src/core/lio.cpp
         src/core/voxel_map.cpp
+        src/data/read_data.cpp
+        src/data/base_data.cpp
+        src/tools/read_config.cpp
         src/tools/logger.cpp
     )
-    target_include_directories(test_imu_state PRIVATE
+    target_include_directories(test_downsample PRIVATE
         thirdparty
         ${CMAKE_SOURCE_DIR}
         src
@@ -224,9 +202,148 @@ if(BUILD_TESTS)
         thirdparty/fmtlog/fmt/include
         ${PROJECT_SOURCE_DIR}/thirdparty
         ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+        ${PCL_INCLUDE_DIRS}
     )
-    target_link_libraries(test_imu_state PRIVATE
+    target_link_libraries(test_downsample PRIVATE
+        proto_objs
         fmtlog_ext
         Threads::Threads
+        ${PCL_LIBRARIES}
     )
+    target_compile_definitions(test_downsample PRIVATE
+        EIGEN_MAX_ALIGN_BYTES=16
+        EIGEN_MAX_STATIC_ALIGN_BYTES=16
+        PCL_NO_PRECOMPILE
+    )
+
+    add_executable(test_downsample2
+        src/test/test_downsample2.cpp
+        src/data/read_data.cpp
+        src/data/base_data.cpp
+        src/tools/read_config.cpp
+        src/tools/logger.cpp
+    )
+    target_include_directories(test_downsample2 PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/data
+        src/tools
+        ${PROTO_GEN_DIR}
+        thirdparty/fmtlog
+        thirdparty/fmtlog/fmt/include
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+        ${PCL_INCLUDE_DIRS}
+    )
+    target_link_libraries(test_downsample2 PRIVATE
+        proto_objs
+        fmtlog_ext
+        Threads::Threads
+        ${PCL_LIBRARIES}
+    )
+    target_compile_definitions(test_downsample2 PRIVATE
+        EIGEN_MAX_ALIGN_BYTES=16
+        EIGEN_MAX_STATIC_ALIGN_BYTES=16
+        PCL_NO_PRECOMPILE
+    )
+
+    # add_executable(test_imu
+    #     src/test/test_imu.cpp
+    #     src/core/imu.cpp
+    # )
+    # target_include_directories(test_imu PRIVATE
+    #     thirdparty
+    #     ${CMAKE_SOURCE_DIR}
+    #     src
+    #     src/core
+    #     src/core/common
+    #     src/data
+    #     src/tools
+    #     ${PROTO_GEN_DIR}
+    #     thirdparty/fmtlog
+    #     thirdparty/fmtlog/fmt/include
+    #     ${PROJECT_SOURCE_DIR}/thirdparty
+    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    # )
+    # target_link_libraries(test_imu PRIVATE
+    #     fmtlog_ext
+    #     Threads::Threads
+    # )
+
+    # add_executable(test_voxel_map
+    #     src/test/test_voxel_map.cpp
+    #     src/core/voxel_map.cpp
+    #     src/tools/logger.cpp
+    # )
+    # target_include_directories(test_voxel_map PRIVATE
+    #     thirdparty
+    #     ${CMAKE_SOURCE_DIR}
+    #     src
+    #     src/core
+    #     src/core/common
+    #     src/data
+    #     src/tools
+    #     ${PROTO_GEN_DIR}
+    #     thirdparty/fmtlog
+    #     thirdparty/fmtlog/fmt/include
+    #     ${PROJECT_SOURCE_DIR}/thirdparty
+    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    # )
+    # target_link_libraries(test_voxel_map PRIVATE
+    #     fmtlog_ext
+    #     Threads::Threads
+    # )
+
+    # add_executable(test_state_estimation
+    #     src/test/test_state_estimation.cpp
+    #     src/core/voxel_map.cpp
+    #     src/tools/logger.cpp
+    # )
+    # target_include_directories(test_state_estimation PRIVATE
+    #     thirdparty
+    #     ${CMAKE_SOURCE_DIR}
+    #     src
+    #     src/core
+    #     src/core/common
+    #     src/data
+    #     src/tools
+    #     ${PROTO_GEN_DIR}
+    #     thirdparty/fmtlog
+    #     thirdparty/fmtlog/fmt/include
+    #     ${PROJECT_SOURCE_DIR}/thirdparty
+    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    # )
+    # target_link_libraries(test_state_estimation PRIVATE
+    #     fmtlog_ext
+    #     Threads::Threads
+    # )
+
+    # add_executable(test_imu_state
+    #     src/test/test_imu_state.cpp
+    #     src/core/imu.cpp
+    #     src/core/lio.cpp
+    #     src/core/voxel_map.cpp
+    #     src/tools/logger.cpp
+    # )
+    # target_include_directories(test_imu_state PRIVATE
+    #     thirdparty
+    #     ${CMAKE_SOURCE_DIR}
+    #     src
+    #     src/core
+    #     src/core/common
+    #     src/data
+    #     src/tools
+    #     ${PROTO_GEN_DIR}
+    #     thirdparty/fmtlog
+    #     thirdparty/fmtlog/fmt/include
+    #     ${PROJECT_SOURCE_DIR}/thirdparty
+    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    # )
+    # target_link_libraries(test_imu_state PRIVATE
+    #     fmtlog_ext
+    #     Threads::Threads
+    # )
 endif()

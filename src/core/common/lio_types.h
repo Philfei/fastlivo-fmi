@@ -7,22 +7,13 @@
 
 namespace Feyman_lio {
 
-#define VOXELMAP_HASH_P 116101
-#define VOXELMAP_MAX_N 10000000000
-
-
-class VOXEL_LOC
-{
-public:
-    int64_t x, y, z;
-
-    VOXEL_LOC(int64_t vx = 0, int64_t vy = 0, int64_t vz = 0) : x(vx), y(vy), z(vz) {}
-
-    bool operator==(const VOXEL_LOC &other) const { 
-        return (x == other.x && y == other.y && z == other.z); 
-    }
+// for voxelgrid downsample
+struct Accum {
+    float sx, sy, sz;
+    uint32_t n;
 };
 
+// store imu state, for pointcloud undistortion
 struct Pose6D {
     /*** the preintegrated Lidar states at the time of IMU measurements in a frame ***/
     double offset_time; // the offset time of IMU measurement w.r.t the first lidar point
@@ -122,18 +113,5 @@ typedef std::vector<VoxelPlane, Eigen::aligned_allocator<VoxelPlane>> VoxelPlane
 
 } // namespace Feyman_lio
 
-// Hash value
-namespace std
-{
-template <> struct hash<Feyman_lio::VOXEL_LOC>
-{
-    int64_t operator()(const Feyman_lio::VOXEL_LOC &s) const
-    {
-        using std::hash;
-        using std::size_t;
-        return ((((s.z) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.y)) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.x);
-    }
-};
-} // namespace std
 
 #endif

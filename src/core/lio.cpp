@@ -134,41 +134,108 @@ void Odom::update(SyncLidarImuData& data)
 
 void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud, double filter_size)
 {
-    if (filter_size < 0.001 || !input_cloud) { return; }
-    if (!trans_cloud) { trans_cloud = std::make_shared<PointCloud>(); }
+    if (filter_size < 0.001 || !input_cloud) return;
+    if (!trans_cloud) trans_cloud = std::make_shared<PointCloud>();
 
-    const double inv_filter_size = 1.0 / filter_size;
-    std::unordered_map<VOXEL_LOC, Point> feat_map;
+    const double inv = 1.0 / filter_size;
+
+    std::unordered_map<VOXEL_LOC, Accum> feat_map;
     feat_map.reserve(input_cloud->size());
-    int64_t loc_xyz[3];
-    for (const Point& p_c : *input_cloud)
-    {
-        for (int j = 0; j < 3; j++)
-        {
-            loc_xyz[j] = static_cast<int64_t>(std::floor(p_c.pos[j] * inv_filter_size));
-        }
+    feat_map.max_load_factor(0.7f);
 
-        VOXEL_LOC position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
-        auto iter = feat_map.find(position);
-        if (iter == feat_map.end())
-        {
-            Point pp = p_c;
-            pp.time_offset = 1;
-            feat_map[position] = pp;
-        }
-        else
-        {
-            Point& pp = iter->second;
-            pp.pos[0] = (pp.pos[0] * pp.time_offset + p_c.pos[0]) / (pp.time_offset + 1);
-            pp.pos[1] = (pp.pos[1] * pp.time_offset + p_c.pos[1]) / (pp.time_offset + 1);
-            pp.pos[2] = (pp.pos[2] * pp.time_offset + p_c.pos[2]) / (pp.time_offset + 1);
-            pp.time_offset += 1;
+    for (const Point& p : *input_cloud)
+    {
+        const int32_t ix = (int32_t)std::floor(p.x * inv);
+        const int32_t iy = (int32_t)std::floor(p.y * inv);
+        const int32_t iz = (int32_t)std::floor(p.z * inv);
+
+        const VOXEL_LOC loc(ix, iy, iz);
+
+        auto [it, inserted] = feat_map.try_emplace(loc, Accum{p.x, p.y, p.z, 1u});
+        if (!inserted) {
+            it->second.sx += p.x;
+            it->second.sy += p.y;
+            it->second.sz += p.z;
+            it->second.n  += 1u;
         }
     }
 
     trans_cloud->clear();
     trans_cloud->reserve(feat_map.size());
-    for (auto iter = feat_map.begin(); iter != feat_map.end(); ++iter) { trans_cloud->push_back(iter->second); }
+
+    for (const auto& kv : feat_map) {
+        const Accum& a = kv.second;
+        Point out{};
+        const double invn = 1.0 / (double)a.n;
+        out.x = a.sx * invn;
+        out.y = a.sy * invn;
+        out.z = a.sz * invn;
+        trans_cloud->push_back(out);
+    }
+}
+
+void Odom::voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointCloudPtr &trans_cloud, 
+                                    double filter_size)
+{
+    if (filter_size < 0.001 || !input_cloud) return;
+    if (!trans_cloud) trans_cloud = std::make_shared<PointCloud>();
+
+    const float inv_voxel_size = 1.0f / filter_size;
+
+    struct SimpleVoxel {
+        float sum[5];
+        int count = 0;
+        int output_idx = -1;
+    };
+
+    auto computeKey = [&](float x, float y, float z) -> int64_t {
+        const int64_t ix = static_cast<int64_t>(x * inv_voxel_size);
+        const int64_t iy = static_cast<int64_t>(y * inv_voxel_size);
+        const int64_t iz = static_cast<int64_t>(z * inv_voxel_size);
+        return (ix << 42) ^ (iy << 21) ^ iz;
+    };
+
+    std::unordered_map<int64_t, SimpleVoxel> feat_map;
+    feat_map.reserve(input_cloud->size());
+
+    trans_cloud->clear();
+    trans_cloud->reserve(input_cloud->size());
+
+    for (const auto& point : (*input_cloud)) {
+        const int64_t key = computeKey(point.x, point.y, point.z);
+
+        auto it = feat_map.find(key);
+        if (it != feat_map.end()) {
+            SimpleVoxel& voxel = it->second;
+            voxel.sum[0] += point.x;
+            voxel.sum[1] += point.y;
+            voxel.sum[2] += point.z;
+            voxel.sum[3] += point.intensity;
+            voxel.sum[4] += point.time_offset;
+            ++voxel.count;
+
+            Point& centroid = (*trans_cloud)[voxel.output_idx];
+            const float inv_count = 1.0f / static_cast<float>(voxel.count);
+            centroid.x = voxel.sum[0] * inv_count;
+            centroid.y = voxel.sum[1] * inv_count;
+            centroid.z = voxel.sum[2] * inv_count;
+            centroid.intensity = voxel.sum[3] * inv_count;
+            centroid.time_offset = voxel.sum[4] * inv_count;
+        } else {
+            SimpleVoxel voxel{};
+            voxel.sum[0] = point.x;
+            voxel.sum[1] = point.y;
+            voxel.sum[2] = point.z;
+            voxel.sum[3] = point.intensity;
+            voxel.sum[4] = point.time_offset;
+
+            voxel.count = 1;
+            voxel.output_idx = static_cast<int>(trans_cloud->size());
+
+            feat_map[key] = voxel;
+            trans_cloud->push_back(point);
+        }
+    }
 }
 
 void Odom::processImu(const SyncLidarImuData& data)
@@ -200,7 +267,8 @@ void Odom::handleLIO()
     }
 
     const double t0 = WallTime();
-    voxelgridDownsample(feats_undistort_, feats_down_body_, filter_size_surf_min_);
+    // voxelgridDownsample(feats_undistort_, feats_down_body_, filter_size_surf_min_);
+    voxelgridDownsampleSingle(feats_undistort_, feats_down_body_, filter_size_surf_min_);
     voxelmap_manager_->feats_down_body_ = feats_down_body_;
 
     const double t_down = WallTime();
@@ -222,8 +290,8 @@ void Odom::handleLIO()
         lidar_map_inited_ = true;
         voxelmap_manager_->BuildVoxelMap();
         const double t_build_end = WallTime();
-        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}, time: {:.2f} ms", 
-            voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum(), (t_build_end - t_build_start) * 1000.0);
+        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}, point num: {}, time: {:.2f} ms", 
+            voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum(), feats_down_size, (t_build_end - t_build_start) * 1000.0);
     }
 
     const double t1 = WallTime();
@@ -235,7 +303,7 @@ void Odom::handleLIO()
     voxelmap_manager_->TransformLidar(state_.rot, state_.pos, feats_down_body_, world_lidar);
     for (size_t i = 0; i < world_lidar->size(); i++)
     {
-        voxelmap_manager_->pv_list_[i].point_w << (*world_lidar)[i].pos[0], (*world_lidar)[i].pos[1], (*world_lidar)[i].pos[2];
+        voxelmap_manager_->pv_list_[i].point_w << (*world_lidar)[i].x, (*world_lidar)[i].y, (*world_lidar)[i].z;
         M3D point_crossmat = voxelmap_manager_->cross_mat_list_[i];
         M3D var = voxelmap_manager_->body_cov_list_[i];
         var = (state_.rot * extR_) * var * (state_.rot * extR_).transpose() +
@@ -283,12 +351,12 @@ void Odom::transformLidar(const M3D rot, const V3D t, const PointCloudPtr& input
     trans_cloud->reserve(input_cloud->size());
     for (const auto& p_c : *input_cloud)
     {
-        V3D p(p_c.pos[0], p_c.pos[1], p_c.pos[2]);
+        V3D p(p_c.x, p_c.y, p_c.z);
         p = (rot * (extR_ * p + extT_) + t);
         Point pi = p_c;
-        pi.pos[0] = static_cast<float>(p(0));
-        pi.pos[1] = static_cast<float>(p(1));
-        pi.pos[2] = static_cast<float>(p(2));
+        pi.x = static_cast<float>(p(0));
+        pi.y = static_cast<float>(p(1));
+        pi.z = static_cast<float>(p(2));
         trans_cloud->push_back(pi);
     }
 }

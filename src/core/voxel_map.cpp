@@ -381,7 +381,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
 
     for (size_t i = 0; i < feats_down_body_->size(); i++)
     {
-        V3D point_this((*feats_down_body_)[i].pos[0], (*feats_down_body_)[i].pos[1], (*feats_down_body_)[i].pos[2]);
+        V3D point_this((*feats_down_body_)[i].x, (*feats_down_body_)[i].y, (*feats_down_body_)[i].z);
         if (point_this[2] == 0) { point_this[2] = 0.001; }
         M3D var;
         calcBodyCov(point_this, static_cast<float>(config_setting_.dept_err_), static_cast<float>(config_setting_.beam_err_), var);
@@ -412,8 +412,8 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         for (size_t i = 0; i < feats_down_body_->size(); i++)
         {
             pointWithVar& pv = pv_list_[i];
-            pv.point_b << (*feats_down_body_)[i].pos[0], (*feats_down_body_)[i].pos[1], (*feats_down_body_)[i].pos[2];
-            pv.point_w << (*world_lidar)[i].pos[0], (*world_lidar)[i].pos[1], (*world_lidar)[i].pos[2];
+            pv.point_b << (*feats_down_body_)[i].x, (*feats_down_body_)[i].y, (*feats_down_body_)[i].z;
+            pv.point_w << (*world_lidar)[i].x, (*world_lidar)[i].y, (*world_lidar)[i].z;
 
             M3D cov = body_cov_list_[i];
             M3D point_crossmat = cross_mat_list_[i];
@@ -508,12 +508,12 @@ void VoxelMapManager::TransformLidar(const M3D rot, const V3D t, const PointClou
     trans_cloud->reserve(input_cloud->size());
     for (const auto& p_c : *input_cloud)
     {
-        V3D p(p_c.pos[0], p_c.pos[1], p_c.pos[2]);
+        V3D p(p_c.x, p_c.y, p_c.z);
         p = (rot * (extR_ * p + extT_) + t);
         Point pi;
-        pi.pos[0] = static_cast<float>(p(0));
-        pi.pos[1] = static_cast<float>(p(1));
-        pi.pos[2] = static_cast<float>(p(2));
+        pi.x = static_cast<float>(p(0));
+        pi.y = static_cast<float>(p(1));
+        pi.z = static_cast<float>(p(2));
         pi.intensity = p_c.intensity;
         trans_cloud->push_back(pi);
     }
@@ -538,8 +538,8 @@ void VoxelMapManager::BuildVoxelMap()
     for (size_t i = 0; i < feats_down_world_->size(); i++)
     {
         pointWithVar pv;
-        pv.point_w << (*feats_down_world_)[i].pos[0], (*feats_down_world_)[i].pos[1], (*feats_down_world_)[i].pos[2];
-        V3D point_this((*feats_down_body_)[i].pos[0], (*feats_down_body_)[i].pos[1], (*feats_down_body_)[i].pos[2]);
+        pv.point_w << (*feats_down_world_)[i].x, (*feats_down_world_)[i].y, (*feats_down_world_)[i].z;
+        V3D point_this((*feats_down_body_)[i].x, (*feats_down_body_)[i].y, (*feats_down_body_)[i].z);
         M3D var;
         calcBodyCov(point_this, static_cast<float>(config_setting_.dept_err_), static_cast<float>(config_setting_.beam_err_), var);
         M3D point_crossmat;
