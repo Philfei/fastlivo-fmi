@@ -180,60 +180,73 @@ void Odom::voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointClou
     if (filter_size < 0.001 || !input_cloud) return;
     if (!trans_cloud) trans_cloud = std::make_shared<PointCloud>();
 
-    const float inv_voxel_size = 1.0f / filter_size;
+    const float inv_voxel_size = 1.0f / static_cast<float>(filter_size);
 
     struct SimpleVoxel {
-        float sum[5];
-        int count = 0;
-        int output_idx = -1;
+        float sum[5] = {0,0,0,0,0};
+        uint32_t count = 0;
+        uint32_t output_idx = 0;
     };
 
-    auto computeKey = [&](float x, float y, float z) -> int64_t {
-        const int64_t ix = static_cast<int64_t>(x * inv_voxel_size);
-        const int64_t iy = static_cast<int64_t>(y * inv_voxel_size);
-        const int64_t iz = static_cast<int64_t>(z * inv_voxel_size);
-        return (ix << 42) ^ (iy << 21) ^ iz;
+    auto fastFloorToInt = [](float x) noexcept -> int32_t {
+        int32_t i = (int32_t)x;      // toward zero
+        return i - ((float)i > x);   // fix negative non-integer
     };
 
-    std::unordered_map<int64_t, SimpleVoxel> feat_map;
+    constexpr uint64_t M21  = (1ULL << 21) - 1ULL;
+    constexpr int32_t  BIAS = 1 << 20;   // 1,048,576
+
+    auto computeKey = [&](float x, float y, float z) noexcept -> uint64_t {
+        const int32_t ix = fastFloorToInt(x * inv_voxel_size);
+        const int32_t iy = fastFloorToInt(y * inv_voxel_size);
+        const int32_t iz = fastFloorToInt(z * inv_voxel_size);
+
+        // bias -> non-negative, then mask to 21 bits
+        const uint64_t ux = (uint64_t)(ix + BIAS) & M21;
+        const uint64_t uy = (uint64_t)(iy + BIAS) & M21;
+        const uint64_t uz = (uint64_t)(iz + BIAS) & M21;
+
+        return (ux << 42) | (uy << 21) | uz;
+    };
+
+    std::unordered_map<uint64_t, SimpleVoxel> feat_map;
     feat_map.reserve(input_cloud->size());
+    feat_map.max_load_factor(0.8f);
 
     trans_cloud->clear();
     trans_cloud->reserve(input_cloud->size());
 
-    for (const auto& point : (*input_cloud)) {
-        const int64_t key = computeKey(point.x, point.y, point.z);
+    for (const auto& p : *input_cloud) {
+        const uint64_t key = computeKey(p.x, p.y, p.z);
 
-        auto it = feat_map.find(key);
-        if (it != feat_map.end()) {
-            SimpleVoxel& voxel = it->second;
-            voxel.sum[0] += point.x;
-            voxel.sum[1] += point.y;
-            voxel.sum[2] += point.z;
-            voxel.sum[3] += point.intensity;
-            voxel.sum[4] += point.time_offset;
+        auto [it, inserted] = feat_map.try_emplace(key, SimpleVoxel{});
+
+        SimpleVoxel& voxel = it->second;
+        if (inserted) {
+            voxel.sum[0] = p.x;
+            voxel.sum[1] = p.y;
+            voxel.sum[2] = p.z;
+            voxel.sum[3] = p.intensity;
+            voxel.sum[4] = p.time_offset;
+            voxel.count = 1;
+            voxel.output_idx = (uint32_t)trans_cloud->size();
+
+            trans_cloud->push_back(p);
+        } else {
+            voxel.sum[0] += p.x;
+            voxel.sum[1] += p.y;
+            voxel.sum[2] += p.z;
+            voxel.sum[3] += p.intensity;
+            voxel.sum[4] += p.time_offset;
             ++voxel.count;
 
-            Point& centroid = (*trans_cloud)[voxel.output_idx];
-            const float inv_count = 1.0f / static_cast<float>(voxel.count);
-            centroid.x = voxel.sum[0] * inv_count;
-            centroid.y = voxel.sum[1] * inv_count;
-            centroid.z = voxel.sum[2] * inv_count;
-            centroid.intensity = voxel.sum[3] * inv_count;
-            centroid.time_offset = voxel.sum[4] * inv_count;
-        } else {
-            SimpleVoxel voxel{};
-            voxel.sum[0] = point.x;
-            voxel.sum[1] = point.y;
-            voxel.sum[2] = point.z;
-            voxel.sum[3] = point.intensity;
-            voxel.sum[4] = point.time_offset;
-
-            voxel.count = 1;
-            voxel.output_idx = static_cast<int>(trans_cloud->size());
-
-            feat_map[key] = voxel;
-            trans_cloud->push_back(point);
+            Point& c = (*trans_cloud)[voxel.output_idx];
+            const float inv_count = 1.0f / (float)voxel.count;
+            c.x = voxel.sum[0] * inv_count;
+            c.y = voxel.sum[1] * inv_count;
+            c.z = voxel.sum[2] * inv_count;
+            c.intensity   = voxel.sum[3] * inv_count;
+            c.time_offset = voxel.sum[4] * inv_count;
         }
     }
 }

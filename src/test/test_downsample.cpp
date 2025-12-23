@@ -288,10 +288,10 @@ public:
         };
 
         auto computeKey = [&](float x, float y, float z) -> int64_t {
-            const int64_t ix = static_cast<int64_t>(x * inv_voxel_size);
-            const int64_t iy = static_cast<int64_t>(y * inv_voxel_size);
-            const int64_t iz = static_cast<int64_t>(z * inv_voxel_size);
-            return (ix << 42) ^ (iy << 21) ^ iz;
+            const uint32_t ix = (uint32_t)floor(x * inv_voxel_size);
+            const uint32_t iy = (uint32_t)floor(y * inv_voxel_size);
+            const uint32_t iz = (uint32_t)floor(z * inv_voxel_size);
+            return (int64_t)((ix << 42) | (iy << 21) | iz);
         };
 
         std::unordered_map<int64_t, SimpleVoxel> voxel_map;
