@@ -27,11 +27,17 @@ private:
 
     std::string imu_topic;
     std::string lidar_topic;
-    std::string gnss_topic;
+    // std::string gnss_topic;
 
     std::string imu_endpoint;
     std::string lidar_endpoint;
-    std::string gnss_endpoint;
+    // std::string gnss_endpoint;
+
+    const double ratio = 1.2;
+    double lidar_interval;
+    double imu_interval;
+    double gnss_interval;
+    double image_interval;
 
     zmq::socket_t imu_sub;
     zmq::socket_t lidar_sub;
@@ -47,8 +53,6 @@ private:
 
     double last_lidar_ts = 0.0;
     double last_imu_ts = 0.0;
-    const double lidar_interval_thr = 0.11;
-    const double imu_interval_thr = 0.007;
 };
 }
 

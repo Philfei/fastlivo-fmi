@@ -16,6 +16,11 @@ zmq_setting:
   zmq_imu_topic: "imu_topic"
   zmq_gnss_topic: "rtk_topic"
   zmq_image_topic: "camera/compressed"
+  # fps setting, for log only
+  zmq_lidar_fps: 10.0
+  zmq_imu_fps: 100.0
+  zmq_gnss_fps: 10.0
+  zmq_image_fps: 20.0
 
 
 extrin_calib:

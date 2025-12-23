@@ -17,6 +17,11 @@ struct LioConfig {
     std::string zmq_imu_topic;
     std::string zmq_gnss_topic;
     std::string zmq_image_topic;
+    // fps setting, for log only
+    double zmq_lidar_fps;
+    double zmq_imu_fps;
+    double zmq_gnss_fps;
+    double zmq_image_fps;
 
     // extrin calib setting
     std::vector<double> extrinT;

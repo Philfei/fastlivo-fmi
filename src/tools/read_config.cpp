@@ -217,11 +217,32 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
 
     std::unordered_map<std::string, std::string> kv;
     std::string section;
+    std::string pending_key;
+    std::string pending_value;
     std::string line;
     while (std::getline(fin, line)) {
         const std::string no_comment = RemoveInlineComment(line);
         std::string trimmed = Trim(no_comment);
         if (trimmed.empty()) {
+            continue;
+        }
+
+        if (!pending_key.empty()) {
+            if (trimmed.back() == ':' && trimmed.find(' ') == std::string::npos) {
+                std::cerr << "Unterminated list for key: " << pending_key << std::endl;
+                kv[pending_key] = pending_value;
+                pending_key.clear();
+                pending_value.clear();
+                section = trimmed.substr(0, trimmed.size() - 1);
+                continue;
+            }
+            pending_value += " ";
+            pending_value += trimmed;
+            if (pending_value.find(']') != std::string::npos) {
+                kv[pending_key] = pending_value;
+                pending_key.clear();
+                pending_value.clear();
+            }
             continue;
         }
 
@@ -238,7 +259,16 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
         std::string key = Trim(trimmed.substr(0, colon_pos));
         std::string value = Trim(trimmed.substr(colon_pos + 1));
         const std::string full_key = section.empty() ? key : section + "." + key;
+        if (value.find('[') != std::string::npos && value.find(']') == std::string::npos) {
+            pending_key = full_key;
+            pending_value = value;
+            continue;
+        }
         kv[full_key] = value;
+    }
+    if (!pending_key.empty()) {
+        std::cerr << "Unterminated list for key: " << pending_key << std::endl;
+        kv[pending_key] = pending_value;
     }
 
     bool ok = true;
@@ -251,6 +281,11 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
     ok &= RequireString(kv, "zmq_setting.zmq_imu_topic", config.zmq_imu_topic);
     ok &= RequireString(kv, "zmq_setting.zmq_gnss_topic", config.zmq_gnss_topic);
     ok &= RequireString(kv, "zmq_setting.zmq_image_topic", config.zmq_image_topic);
+    // fps setting, for log only
+    ok &= RequireDouble(kv, "zmq_setting.zmq_lidar_fps", config.zmq_lidar_fps);
+    ok &= RequireDouble(kv, "zmq_setting.zmq_imu_fps", config.zmq_imu_fps);
+    ok &= RequireDouble(kv, "zmq_setting.zmq_gnss_fps", config.zmq_gnss_fps);
+    ok &= RequireDouble(kv, "zmq_setting.zmq_image_fps", config.zmq_image_fps);
 
     ok &= RequireDoubleList(kv, "extrin_calib.extrinT", config.extrinT);
     ok &= RequireDoubleList(kv, "extrin_calib.extrinR", config.extrinR);
@@ -338,6 +373,11 @@ void LogConfig(const LioConfig& config) {
     logi("  zmq_imu_topic: {}", config.zmq_imu_topic);
     logi("  zmq_gnss_topic: {}", config.zmq_gnss_topic);
     logi("  zmq_image_topic: {}", config.zmq_image_topic);
+    logi("  zmq_lidar_fps: {}", config.zmq_lidar_fps);
+    logi("  zmq_imu_fps: {}", config.zmq_imu_fps);
+    logi("  zmq_gnss_fps: {}", config.zmq_gnss_fps);
+    logi("  zmq_image_fps: {}", config.zmq_image_fps);
+
 
     logi("extrin_calib:");
     logi("  extrinT: {}", vec_to_str(config.extrinT));

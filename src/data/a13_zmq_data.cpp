@@ -19,10 +19,14 @@ A13Data::A13Data(const LioConfig& config):
     lidar_sub(ctx, ZMQ_SUB),
     imu_topic(config.zmq_imu_topic),
     lidar_topic(config.zmq_lidar_topic),
-    gnss_topic(config.zmq_gnss_topic),
+    // gnss_topic(config.zmq_gnss_topic),
     imu_endpoint(config.zmq_imu_endpoint),
     lidar_endpoint(config.zmq_lidar_endpoint),
-    gnss_endpoint(config.zmq_gnss_endpoint),
+    // gnss_endpoint(config.zmq_gnss_endpoint),
+    lidar_interval(ratio / config.zmq_lidar_fps),
+    imu_interval(ratio / config.zmq_imu_fps),
+    // gnss_interval(ratio / config.zmq_gnss_fps),
+    // image_interval(ratio / config.zmq_image_fps),
     blind_sqr(config.blind * config.blind),
     point_filter_num(config.point_filter_num)
 {
@@ -125,7 +129,7 @@ void A13Data::imuListener() {
             imu.ts = ts;
             addImuData(imu);
 
-            if (last_imu_ts != 0.0 && ts - last_imu_ts > imu_interval_thr) {
+            if (last_imu_ts != 0.0 && ts - last_imu_ts > imu_interval) {
                 logw("IMU data interval abnormal: {:.6f} s", ts - last_imu_ts);
             }
             last_imu_ts = ts;
@@ -213,7 +217,7 @@ void A13Data::lidarListener() {
 
             addPointCloudData(pointcloud, start_ts);
 
-            if (last_lidar_ts != 0.0 && start_ts - last_lidar_ts > lidar_interval_thr) {
+            if (last_lidar_ts != 0.0 && start_ts - last_lidar_ts > lidar_interval) {
                 logw("LiDAR data interval abnormal: {:.6f} s", start_ts - last_lidar_ts);
             }
             last_lidar_ts = start_ts;
