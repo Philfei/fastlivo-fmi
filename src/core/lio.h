@@ -34,6 +34,8 @@ public:
                                     double filter_size);
 
     const LioState& getState() const { return state_; }
+    const M3D& getExtrinR() const { return extR_; }
+    const V3D& getExtrinT() const { return extT_; }
     const PointCloudPtr& getFeatsDownWorld() const { return feats_down_world_; }
     const PointCloudPtr& getUndistorted() const { return feats_undistort_; }
     const PointCloudPtr& getFeatsDownBody() const { return feats_down_body_; }
@@ -67,8 +69,10 @@ private:
     LioState state_;
     LioState state_propagat_;
 
+    // expressed in lidar frame
     PointCloudPtr feats_undistort_;
     PointCloudPtr feats_down_body_;
+    // expressed in world frame
     PointCloudPtr feats_down_world_;
     ProcessingTimeStats processing_time_stats_;
 

@@ -25,6 +25,7 @@ public:
                              const Feyman_lio::PointCloudPtr& feats_down_world_downsampled,
                              const Feyman_lio::V3D& current_position,
                              const Feyman_lio::M3D& current_orientation,
+                             const Feyman_lio::M3D& extR, const Feyman_lio::V3D& extT,
                              double start_ts, double end_ts);
     void updateProcessingTime(double cur_time_consu, double cur_time_icp, double cur_time_map_inre);
 

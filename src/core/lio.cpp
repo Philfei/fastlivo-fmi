@@ -286,7 +286,7 @@ void Odom::handleLIO()
 
     const double t_down = WallTime();
 
-    const int feats_down_size = feats_down_body_ ? static_cast<int>(feats_down_body_->size()) : 0;
+    const int feats_down_size = feats_down_body_->size();
     voxelmap_manager_->feats_down_size_ = feats_down_size;
     if (feats_down_size == 0)
     {

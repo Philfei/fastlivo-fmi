@@ -6,8 +6,8 @@
 zmq_setting:
   # endpoint setting
   zmq_lidar_endpoint: "ipc:///tmp/lidar_data"
-  zmq_imu_endpoint: "ipc:///tmp/livox_imu_data"
-  # zmq_imu_endpoint: "ipc:///tmp/imu_data"
+  # zmq_imu_endpoint: "ipc:///tmp/livox_imu_data"
+  zmq_imu_endpoint: "ipc:///tmp/imu_data"
   # zmq_image_endpoint: "tcp://192.168.10.1:6060"
   zmq_image_endpoint: "tcp://127.0.0.1:6060"
   zmq_gnss_endpoint: "ipc:///tmp/gnss_data"
@@ -25,14 +25,14 @@ zmq_setting:
 
 extrin_calib:
   # mid360 internal IMU, transform from lidar to imu
-  extrinT: [-0.011, -0.02329, 0.04412]
-  extrinR: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+  # extrinT: [-0.011, -0.02329, 0.04412]
+  # extrinR: [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
   # transform from mid360 lidar to im19 in A13
-  # extrinT: [0.02603, -0.001666, 0.03297]
-  # extrinR: [-0.9396926,  0.0000000,  0.3420202,
-  #            0.0000000,  1.0000000,  0.0000000,
-  #           -0.3420202,  0.0000000,  -0.9396926 ]
+  extrinT: [0.02603, -0.001666, 0.03297]
+  extrinR: [-0.9396926,  0.0000000,  0.3420202,
+             0.0000000,  1.0000000,  0.0000000,
+            -0.3420202,  0.0000000,  -0.9396926 ]
 
 # camera_calib:
 #   cam_width: 1600

@@ -502,9 +502,9 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
 
 void VoxelMapManager::TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud)
 {
+    if (!input_cloud) { return; }
     if (!trans_cloud) { trans_cloud = std::make_shared<PointCloud>(); }
     trans_cloud->clear();
-    if (!input_cloud) { return; }
     trans_cloud->reserve(input_cloud->size());
     for (const auto& p_c : *input_cloud)
     {

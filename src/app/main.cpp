@@ -155,6 +155,8 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
     int idle_after_finish = 0;
     const int idle_finish_limit = 200; // ~1s with 5 ms sleep
 
+    const auto extR = odom.getExtrinR();
+    const auto extT = odom.getExtrinT();
     while (true) {
         if (web_server && !web_server->getLioProcessState()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -189,6 +191,7 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
                                                 feats_down_body,
                                                 state.pos,
                                                 state.rot,
+                                                extR, extT,
                                                 sync_data.start_ts,
                                                 sync_data.end_ts);
                 const auto timing = odom.getProcessingTimeStats();

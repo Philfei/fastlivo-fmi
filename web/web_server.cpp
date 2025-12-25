@@ -25,6 +25,7 @@ using Feyman_lio::M3D;
 namespace {
 
 PointCloudPtr TransformCloudToWorld(const PointCloudPtr& cloud,
+                                    const M3D& extR, const V3D& extT,
                                     const M3D& orientation,
                                     const V3D& position) {
     PointCloudPtr transformed = std::make_shared<PointCloud>();
@@ -35,7 +36,7 @@ PointCloudPtr TransformCloudToWorld(const PointCloudPtr& cloud,
     transformed->reserve(cloud->size());
     for (const auto& pt : *cloud) {
         V3D local(pt.x, pt.y, pt.z);
-        V3D world = orientation * local + position;
+        V3D world = orientation * (extR * local + extT) + position;
         Point out = pt;
         out.x = static_cast<float>(world.x());
         out.y = static_cast<float>(world.y());
@@ -598,13 +599,14 @@ void WebServer::updateProcessedData(const PointCloudPtr& feats_down_world,
                                     const PointCloudPtr& feats_down_world_downsampled,
                                     const V3D& current_position,
                                     const M3D& current_orientation,
+                                    const M3D& extR, const V3D& extT,
                                     double start_ts, double end_ts) {
     std::lock_guard<std::mutex> lock(processed_data_mutex_);
 
-    current_feats_down_world_ = TransformCloudToWorld(feats_down_world, current_orientation, current_position);
+    current_feats_down_world_ = TransformCloudToWorld(feats_down_world, extR, extT, current_orientation, current_position);
     if (feats_down_world_downsampled && !feats_down_world_downsampled->empty()) {
         current_feats_down_world_downsampled_ =
-            TransformCloudToWorld(feats_down_world_downsampled, current_orientation, current_position);
+            TransformCloudToWorld(feats_down_world_downsampled, extR, extT, current_orientation, current_position);
     } else {
         current_feats_down_world_downsampled_ = current_feats_down_world_;
     }
