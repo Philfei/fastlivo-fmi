@@ -59,80 +59,7 @@
             z-index: 1000;
         }
         
-            position: absolute;
-            top: 20px;
-            right: 280px;
-            background: rgba(0, 0, 0, 0.7);
-            padding: 20px;
-            border-radius: 10px;
-            backdrop-filter: blur(10px);
-            min-width: 300px;
-            max-width: 90vw;
-            max-height: 60vh;
-            overflow-y: auto;
-            z-index: 1000;
-        }
         
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 10px;
-            font-size: 12px;
-        }
-        
-            padding: 6px;
-            text-align: left;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-        }
-        
-            background: rgba(0, 0, 0, 0.3);
-            color: #00ff88;
-            font-weight: bold;
-            position: sticky;
-            top: 0;
-        }
-        
-            color: #ffffff;
-        }
-        
-            background: rgba(255, 255, 255, 0.1);
-        }
-        
-            max-height: 300px;
-            overflow-y: auto;
-            margin-top: 10px;
-        }
-        
-        
-        .image-container {
-            width: 100%;
-            height: 200px;
-            background: rgba(0, 0, 0, 0.3);
-            border-radius: 8px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 1px;
-            overflow: hidden;
-            position: relative;
-        }
-        
-        #cameraImage {
-            max-width: 100%;
-            max-height: 100%;
-            object-fit: contain;
-            border-radius: 1px;
-        }
-        
-        .no-image-message {
-            color: #888;
-            font-style: italic;
-            text-align: center;
-        }
-        
-        .image-info {
-            margin-top: 10px;
-        }
-
         #systemResources {
             position: absolute;
             bottom: 20px;
@@ -196,61 +123,6 @@
 
         button:hover {
             background: #45a049;
-        }
-
-        button.stop {
-            background: #f44336;
-        }
-
-        button.stop:hover {
-            background: #da190b;
-        }
-
-        .lio-btn {
-            width: 100%;
-            padding: 12px;
-            font-size: 16px;
-            font-weight: bold;
-            border-radius: 5px;
-            transition: all 0.3s ease;
-        }
-
-        .lio-start {
-            background: #4CAF50;
-            color: white;
-        }
-
-        .lio-start:hover {
-            background: #45a049;
-        }
-
-        .lio-stop {
-            background: #f44336;
-            color: white;
-        }
-
-        .lio-stop:hover {
-            background: #da190b;
-        }
-
-        .lio-status {
-            text-align: center;
-            padding: 8px;
-            margin-bottom: 10px;
-            border-radius: 5px;
-            font-weight: bold;
-        }
-
-        .lio-status.running {
-            background: rgba(76, 175, 80, 0.2);
-            color: #4CAF50;
-            border: 1px solid #4CAF50;
-        }
-
-        .lio-status.stopped {
-            background: rgba(158, 158, 158, 0.2);
-            color: #666;
-            border: 1px solid #999;
         }
 
         .status {
@@ -337,29 +209,6 @@
             #info.expanded {
                 transform: translateY(0);
             }
-            
-                position: fixed;
-                bottom: 10px;
-                left: 10px;
-                right: 10px;
-                top: auto;
-                width: auto;
-                min-width: unset;
-                max-width: none;
-                padding: 15px;
-                font-size: 14px;
-                max-height: 40vh;
-                transform: translateY(230%);
-                transition: transform 0.3s ease;
-            }
-
-                transform: translateY(0);
-            }
-            
-            
-            .image-container {
-                height: 100px;
-            }
 
             #systemResources {
                 position: fixed;
@@ -437,10 +286,6 @@
             right: 20px;
         }
 
-            top: 10px;
-            right: 140px;
-        }
-
         /* Big screen: hide panels by default */
         @media (min-width: 769px) {
             #controls {
@@ -456,12 +301,6 @@
             }
             
             #info.expanded {
-                display: block;
-            }
-            
-                display: none;
-            }
-            
                 display: block;
             }
         }
@@ -516,9 +355,6 @@
             #infoToggle {
                 right: 10px;
             }
-
-                right: 130px;
-            }
         }
 
         /* Landscape mobile orientation */
@@ -549,24 +385,23 @@
         
         <button id="mobileToggle" class="mobile-toggle">Controls</button>
         <button id="infoToggle" class="mobile-toggle">Live Data</button>
-        
-            <div id="controls">
+        <div id="controls">
             <h2>Controls</h2>
-             <div class="control-group">
-                 <button id="cameraFollowToggle">Disable Following</button>
-                 <button id="reset">Reset View</button>
-             </div>
-            
-                         <div class="control-group">
-                 <label for="pointSize">Point Size: <span id="pointSizeValue">0.05</span></label>
-                 <input type="range" id="pointSize" min="0.001" max="0.2" value="0.05" step="0.001">
-             </div>
-             
-             <div class="control-group">
-                 <label for="pointOpacity">Opacity: <span id="pointOpacityValue">0.4</span></label>
-                 <input type="range" id="pointOpacity" min="0.01" max="1.0" value="0.4" step="0.02">
-             </div>
-            
+            <div class="control-group">
+                <button id="cameraFollowToggle">Disable Following</button>
+                <button id="reset">Reset View</button>
+            </div>
+
+            <div class="control-group">
+                <label for="pointSize">Point Size: <span id="pointSizeValue">0.05</span></label>
+                <input type="range" id="pointSize" min="0.001" max="0.2" value="0.05" step="0.001">
+            </div>
+
+            <div class="control-group">
+                <label for="pointOpacity">Opacity: <span id="pointOpacityValue">0.4</span></label>
+                <input type="range" id="pointOpacity" min="0.01" max="1.0" value="0.4" step="0.02">
+            </div>
+
             <div class="control-group">
                 <label for="colorMode">Color Mode:</label>
                 <select id="colorMode">
@@ -575,55 +410,55 @@
                     <option value="rgb">RGB</option>
                 </select>
             </div>
-            
+
             <div class="control-group">
                 <label for="minIntensity">Min Intensity: <span id="minIntensityValue">10.0</span></label>
                 <input type="range" id="minIntensity" min="0.0" max="100.0" value="0.0" step="1.0">
             </div>
-            
+
             <div class="control-group">
                 <label for="minHeight">Min Height: <span id="minHeightValue">-5.0</span></label>
                 <input type="range" id="minHeight" min="-20.0" max="20.0" value="-5.0" step="0.5">
             </div>
-            
+
             <div class="control-group">
                 <label for="maxHeight">Max Height: <span id="maxHeightValue">5.0</span></label>
                 <input type="range" id="maxHeight" min="-20.0" max="20.0" value="5.0" step="0.5">
             </div>
-            
+
             <div class="control-group">
                 <label>
                     <input type="checkbox" id="showOutOfRangePoints" checked> Show Out-of-Range Points
                 </label>
             </div>
-            
-             <h3>Trajectory</h3>
-             <div class="control-group">
-                 <label>
-                     <input type="checkbox" id="showTrajectory" checked> Show Trajectory
-                 </label>
-             </div>
-             
-             <div class="control-group">
-                 <label for="trajectoryColor">Trajectory Color:</label>
-                 <input type="color" id="trajectoryColor" value="#FFFFFF">
-             </div>
-             
-             <div class="control-group">
-                 <label for="trajectoryThickness">Trajectory Thickness: <span id="trajectoryThicknessValue">4</span></label>
-                 <input type="range" id="trajectoryThickness" min="1" max="20" value="10" step="1">
-             </div>
-             
-             <h3>Point Cloud</h3>
-             <div class="control-group">
-                 <label>
-                     <input type="checkbox" id="accumulateClouds" checked> Accumulate Point Clouds
-                 </label>
-                 <label>
+
+            <h3>Trajectory</h3>
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="showTrajectory" checked> Show Trajectory
+                </label>
+            </div>
+
+            <div class="control-group">
+                <label for="trajectoryColor">Trajectory Color:</label>
+                <input type="color" id="trajectoryColor" value="#FFFFFF">
+            </div>
+
+            <div class="control-group">
+                <label for="trajectoryThickness">Trajectory Thickness: <span id="trajectoryThicknessValue">4</span></label>
+                <input type="range" id="trajectoryThickness" min="1" max="20" value="10" step="1">
+            </div>
+
+            <h3>Point Cloud</h3>
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="accumulateClouds" checked> Accumulate Point Clouds
+                </label>
+                <label>
                     <input type="checkbox" id="showLastScan" checked> Show Last Scan
                 </label>
-             </div>
-             
+            </div>
+
             <div class="control-group">
                 <label for="maxClouds">Max Dense Clouds: <span id="maxCloudsValue">100</span></label>
                 <input type="range" id="maxClouds" min="1" max="1000" value="100" step="1">
@@ -639,70 +474,41 @@
                     <input type="checkbox" id="showDownsampledClouds" checked> Show Downsampled Clouds (Overlay)
                 </label>
             </div>
-
-            <div style="display:none;">
-                <h3>Backend Graph</h3>
-                <div class="control-group">
-                    <label>
-                        <input type="checkbox" id="showBackendGraph"> Show Backend Graph
-                    </label>
-                </div>
-                
-                <div class="control-group">
-                    <label for="graphVertexColor">Vertex Color:</label>
-                    <input type="color" id="graphVertexColor" value="#00ff00">
-                </div>
-                
-                <div class="control-group">
-                    <label for="graphEdgeColor">Edge Color:</label>
-                    <input type="color" id="graphEdgeColor" value="#ff0000">
-                </div>
-                
-                <div class="control-group">
-                    <label for="graphVertexSize">Vertex Size: <span id="graphVertexSizeValue">0.2</span></label>
-                    <input type="range" id="graphVertexSize" min="0.1" max="2.0" value="0.5" step="0.1">
-                </div>
-                
-                <div class="control-group">
-                    <label for="graphEdgeThickness">Edge Thickness: <span id="graphEdgeThicknessValue">2</span></label>
-                    <input type="range" id="graphEdgeThickness" min="1" max="10" value="2" step="1">
-                </div>
-            </div>
         </div>
         
         <div id="info">
             <h2><span class="status" id="connectionStatus"></span>Live Data</h2>
-            
+
             <div class="info-row">
                 <span class="info-label">Frame:</span>
                 <span class="info-value" id="frameNumber">-</span>
             </div>
-            
+
             <div class="info-row">
                 <span class="info-label">Points:</span>
                 <span class="info-value" id="pointCount">-</span>
             </div>
-            
+
             <div class="info-row">
                 <span class="info-label">Update Rate:</span>
                 <span class="info-value" id="updateRate">-</span>
             </div>
-            
+
             <div class="info-row">
                 <span class="info-label">Timestamp:</span>
                 <span class="info-value" id="timestamp">-</span>
             </div>
-            
+
             <div class="info-row">
                 <span class="info-label">Duration:</span>
                 <span class="info-value" id="duration">-</span>
             </div>
-             
-             <div class="info-row">
-                 <span class="info-label">Trajectory:</span>
-                 <span class="info-value" id="trajectoryLength">-</span>
-             </div>
-             
+
+            <div class="info-row">
+                <span class="info-label">Trajectory:</span>
+                <span class="info-value" id="trajectoryLength">-</span>
+            </div>
+
             <div class="info-row">
                 <span class="info-label">Clouds:</span>
                 <span class="info-value" id="cloudCount">-</span>
@@ -722,21 +528,6 @@
                 <span class="info-label">Update Map:</span>
                 <span class="info-value" id="cur_time_map_incre">-</span>
             </div>
-            
-            <div class="info-row" style="display:none;">
-                <span class="info-label">Graph Vertices:</span>
-                <span class="info-value" id="graphVertices">-</span>
-            </div>
-            
-            <div class="info-row" style="display:none;">
-                <span class="info-label">Graph Edges:</span>
-                <span class="info-value" id="graphEdges">-</span>
-            </div>
-            
-            <div class="info-row" style="display:none;">
-                <span class="info-label">Last Chi²:</span>
-                <span class="info-value" id="lastChi2">-</span>
-            </div>
 
             <div class="info-row" style="display:none;">
                 <span class="info-label">GNSS RMS (H/V):</span>
@@ -752,13 +543,9 @@
         <div id="systemResources">
             <div class="resource-text" style="display:none;">GNSS: <span id="gnssFixStatus">-</span>/<span id="gnssSatellites">-</span></div>
             <div class="resource-text">CPU: <span id="cpuUsage">-</span></div>
-            <div class="resource-text">CPU Avg/Max (total): <span id="cpuUsageAvg">-</span> / <span id="cpuUsageMax">-</span></div>
+            <div class="resource-text">CPU Max: <span id="cpuUsageMax">-</span></div>
             <div class="resource-text">Memory: <span id="memoryUsage">-</span></div>
-            <div class="resource-text">Memory Avg/Max (total): <span id="memoryUsageAvg">-</span> / <span id="memoryUsageMax">-</span></div>
-            <div class="resource-text">IO: R <span id="ioReadSpeed">-</span> / W <span id="ioWriteSpeed">-</span></div>
-            <div class="resource-text">IO Avg/Max (total): R <span id="ioReadAvg">-</span> / <span id="ioReadMax">-</span> · W <span id="ioWriteAvg">-</span> / <span id="ioWriteMax">-</span></div>
-            <div class="resource-text">Mem I/O (<span id="memoryInteractionScope">-</span>): <span id="memoryInteractionRate">-</span></div>
-            <div class="resource-text">Mem I/O Avg/Max (total, <span id="memoryInteractionStatsScope">-</span>): <span id="memoryInteractionAvg">-</span> / <span id="memoryInteractionMax">-</span></div>
+            <div class="resource-text">Memory Max: <span id="memoryUsageMax">-</span></div>
             <div class="resource-text">Session: <span id="sessionDuration">-</span></div>
             <div class="resource-text">Distance: <span id="trajectoryLengthSystem">-</span></div>
         </div>

@@ -6,4 +6,4 @@ protobuf/progen
 # web
 reference
 # compare_code
-script/*
+script/controlpoints

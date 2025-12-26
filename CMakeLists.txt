@@ -33,12 +33,6 @@ endif()
 find_package(Protobuf REQUIRED)
 find_package(Threads REQUIRED)
 find_package(PkgConfig)
-find_package(mimalloc QUIET)
-if(mimalloc_FOUND)
-    message(STATUS "mimalloc found")
-else()
-    message(STATUS "mimalloc not found, proceeding without it")
-endif()
 
 set(ZMQ_LIBS "")
 set(ZMQ_INCLUDES "")
@@ -158,10 +152,6 @@ target_link_libraries(fastlivo-fmi PRIVATE
     Threads::Threads
 )
 
-# Link mimalloc if found
-if(mimalloc_FOUND)
-  target_link_libraries(fastlivo-fmi mimalloc)
-endif()
 
 if(BUILD_TESTS)
     find_package(PCL REQUIRED)

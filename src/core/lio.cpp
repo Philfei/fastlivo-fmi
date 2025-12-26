@@ -325,7 +325,9 @@ void Odom::handleLIO()
     }
     voxelmap_manager_->UpdateVoxelMap(voxelmap_manager_->pv_list_);
 
-    if (voxelmap_manager_->config_setting_.map_sliding_en) { voxelmap_manager_->mapSliding(); }
+    if (voxelmap_manager_->config_setting_.map_sliding_en) { 
+        voxelmap_manager_->mapSliding(); 
+    }
 
     frame_num_++;
     const double t3 = WallTime();
@@ -404,5 +406,6 @@ void Odom::initVoxelConfig(const LioConfig& config)
     voxel_config_.half_map_size = static_cast<int>(config.half_map_size);
     voxel_config_.sliding_thresh = config.sliding_thresh;
 }
+
 
 } // namespace Feyman_lio

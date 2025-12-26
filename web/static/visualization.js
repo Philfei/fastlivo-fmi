@@ -13,7 +13,6 @@ class LidarVisualizer {
         this.trajectoryLine = null;
         this.currentPositionMarker = null;
         this.orientationAxes = null;  // New: orientation axes visualization
-        this.backendGraphGroup = null;  // New: backend graph visualization group
         this.isPlaying = true;
         this.updateInterval = null;
         this.lastUpdateTime = 0;
@@ -48,13 +47,7 @@ class LidarVisualizer {
             orientationOpacity: 1.0,
             // Camera following settings
             cameraFollowEnabled: true,
-            cameraFollowSmoothing: 0.1,
-            // Backend graph visualization settings
-            showBackendGraph: false,
-            graphVertexColor: 0x00ff00,
-            graphEdgeColor: 0xff0000,
-            graphVertexSize: 0.2,
-            graphEdgeThickness: 2
+            cameraFollowSmoothing: 0.1
         };
         
         this.init();
@@ -249,33 +242,6 @@ class LidarVisualizer {
             this.toggleCameraFollowing();
         });
         
-        // Backend graph controls
-        document.getElementById('showBackendGraph').addEventListener('change', (e) => {
-            this.settings.showBackendGraph = e.target.checked;
-            this.updateBackendGraphVisibility();
-        });
-        
-        document.getElementById('graphVertexColor').addEventListener('change', (e) => {
-            this.settings.graphVertexColor = parseInt(e.target.value.replace('#', '0x'));
-            this.updateBackendGraphColors();
-        });
-        
-        document.getElementById('graphEdgeColor').addEventListener('change', (e) => {
-            this.settings.graphEdgeColor = parseInt(e.target.value.replace('#', '0x'));
-            this.updateBackendGraphColors();
-        });
-        
-        document.getElementById('graphVertexSize').addEventListener('input', (e) => {
-            this.settings.graphVertexSize = parseFloat(e.target.value);
-            document.getElementById('graphVertexSizeValue').textContent = this.settings.graphVertexSize;
-            this.updateBackendGraphVertexSize();
-        });
-        
-        document.getElementById('graphEdgeThickness').addEventListener('input', (e) => {
-            this.settings.graphEdgeThickness = parseInt(e.target.value);
-            document.getElementById('graphEdgeThicknessValue').textContent = this.settings.graphEdgeThickness;
-            this.updateBackendGraphEdgeThickness();
-        });
     }
     
     async fetchPointCloudData() {
@@ -289,20 +255,6 @@ class LidarVisualizer {
         } catch (error) {
             console.error('Error fetching processed data:', error);
             this.updateConnectionStatus(false);
-            return null;
-        }
-    }
-    
-    async fetchBackendGraphData() {
-        try {
-            const response = await fetch('/api/graph');
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            const data = await response.json();
-            return data;
-        } catch (error) {
-            console.error('Error fetching backend graph data:', error);
             return null;
         }
     }
@@ -1014,21 +966,6 @@ class LidarVisualizer {
         statusElement.className = `status ${connected ? 'connected' : 'disconnected'}`;
     }
 
-    formatBytesPerSecond(bytesPerSecond) {
-        if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) {
-            return '-';
-        }
-        const units = ['B/s', 'KB/s', 'MB/s', 'GB/s', 'TB/s'];
-        let value = bytesPerSecond;
-        let unitIndex = 0;
-        while (value >= 1024 && unitIndex < units.length - 1) {
-            value /= 1024;
-            unitIndex++;
-        }
-        const decimals = unitIndex === 0 ? 0 : 1;
-        return `${value.toFixed(decimals)} ${units[unitIndex]}`;
-    }
-    
     startUpdates() {
         if (this.updateInterval) return;
         
@@ -1074,47 +1011,24 @@ class LidarVisualizer {
         }
     }
     
-    async updateBackendGraph() {
-        try {
-            const data = await this.fetchBackendGraphData();
-            if (data) {
-                this.updateBackendGraphVisualization(data);
-                this.updateBackendGraphUI(data);
-            }
-        } catch (error) {
-            console.error('Error updating backend graph:', error);
-        }
-    }
-    
-    updateBackendGraphUI(data) {
-        if (data && data.statistics) {
-            const stats = data.statistics;
-            document.getElementById('graphVertices').textContent = stats.numVertices || 0;
-            document.getElementById('graphEdges').textContent = 
-                (stats.numOdometryEdges || 0) + (stats.numGnssEdges || 0) + (stats.numLoopClosureEdges || 0);
-            document.getElementById('lastChi2').textContent = stats.lastChi2 ? stats.lastChi2.toFixed(3) : '-';
-        }
-    }
-    
     updateSystemResourcesUI(data) {
         if (data) {
             // Update CPU usage
-            if (data.cpuUsage !== undefined) {
+            if (typeof data.cpuUsage === 'number') {
                 document.getElementById('cpuUsage').textContent = `${data.cpuUsage.toFixed(1)}%`;
             } else {
                 document.getElementById('cpuUsage').textContent = '-';
             }
 
-            if (data.cpuStats && typeof data.cpuStats.average === 'number' && typeof data.cpuStats.max === 'number') {
-                document.getElementById('cpuUsageAvg').textContent = `${data.cpuStats.average.toFixed(1)}%`;
-                document.getElementById('cpuUsageMax').textContent = `${data.cpuStats.max.toFixed(1)}%`;
+            if (typeof data.cpuUsageMax === 'number') {
+                document.getElementById('cpuUsageMax').textContent = `${data.cpuUsageMax.toFixed(1)}%`;
             } else {
-                document.getElementById('cpuUsageAvg').textContent = '-';
                 document.getElementById('cpuUsageMax').textContent = '-';
             }
             
             // Update memory usage
-            if (data.memoryUsage !== undefined) {
+            if (data.memoryUsage && typeof data.memoryUsage.used === 'number' &&
+                typeof data.memoryUsage.total === 'number' && data.memoryUsage.total > 0) {
                 const memoryPercent = (data.memoryUsage.used / data.memoryUsage.total * 100).toFixed(1);
                 const memoryUsedGB = (data.memoryUsage.used / (1024 * 1024 * 1024)).toFixed(1);
                 const memoryTotalGB = (data.memoryUsage.total / (1024 * 1024 * 1024)).toFixed(1);
@@ -1123,90 +1037,13 @@ class LidarVisualizer {
                 document.getElementById('memoryUsage').textContent = '-';
             }
 
-            if (data.memoryStats && data.memoryUsage && data.memoryUsage.total) {
-                const avgPercent = (data.memoryStats.averageUsed / data.memoryUsage.total * 100).toFixed(1);
-                const avgGB = (data.memoryStats.averageUsed / (1024 * 1024 * 1024)).toFixed(1);
-                const maxPercent = (data.memoryStats.maxUsed / data.memoryUsage.total * 100).toFixed(1);
-                const maxGB = (data.memoryStats.maxUsed / (1024 * 1024 * 1024)).toFixed(1);
-                document.getElementById('memoryUsageAvg').textContent = `${avgPercent}% (${avgGB} GB)`;
+            if (typeof data.memoryUsageMax === 'number' && data.memoryUsage &&
+                typeof data.memoryUsage.total === 'number' && data.memoryUsage.total > 0) {
+                const maxPercent = (data.memoryUsageMax / data.memoryUsage.total * 100).toFixed(1);
+                const maxGB = (data.memoryUsageMax / (1024 * 1024 * 1024)).toFixed(1);
                 document.getElementById('memoryUsageMax').textContent = `${maxPercent}% (${maxGB} GB)`;
             } else {
-                document.getElementById('memoryUsageAvg').textContent = '-';
                 document.getElementById('memoryUsageMax').textContent = '-';
-            }
-
-            if (data.ioUsage) {
-                if (typeof data.ioUsage.readBps === 'number') {
-                    document.getElementById('ioReadSpeed').textContent = this.formatBytesPerSecond(data.ioUsage.readBps);
-                } else {
-                    document.getElementById('ioReadSpeed').textContent = '-';
-                }
-                if (typeof data.ioUsage.writeBps === 'number') {
-                    document.getElementById('ioWriteSpeed').textContent = this.formatBytesPerSecond(data.ioUsage.writeBps);
-                } else {
-                    document.getElementById('ioWriteSpeed').textContent = '-';
-                }
-            } else {
-                document.getElementById('ioReadSpeed').textContent = '-';
-                document.getElementById('ioWriteSpeed').textContent = '-';
-            }
-
-            if (data.ioStats) {
-                if (typeof data.ioStats.averageReadBps === 'number') {
-                    document.getElementById('ioReadAvg').textContent = this.formatBytesPerSecond(data.ioStats.averageReadBps);
-                } else {
-                    document.getElementById('ioReadAvg').textContent = '-';
-                }
-                if (typeof data.ioStats.maxReadBps === 'number') {
-                    document.getElementById('ioReadMax').textContent = this.formatBytesPerSecond(data.ioStats.maxReadBps);
-                } else {
-                    document.getElementById('ioReadMax').textContent = '-';
-                }
-                if (typeof data.ioStats.averageWriteBps === 'number') {
-                    document.getElementById('ioWriteAvg').textContent = this.formatBytesPerSecond(data.ioStats.averageWriteBps);
-                } else {
-                    document.getElementById('ioWriteAvg').textContent = '-';
-                }
-                if (typeof data.ioStats.maxWriteBps === 'number') {
-                    document.getElementById('ioWriteMax').textContent = this.formatBytesPerSecond(data.ioStats.maxWriteBps);
-                } else {
-                    document.getElementById('ioWriteMax').textContent = '-';
-                }
-            } else {
-                document.getElementById('ioReadAvg').textContent = '-';
-                document.getElementById('ioReadMax').textContent = '-';
-                document.getElementById('ioWriteAvg').textContent = '-';
-                document.getElementById('ioWriteMax').textContent = '-';
-            }
-
-            if (data.memoryInteraction) {
-                document.getElementById('memoryInteractionScope').textContent = data.memoryInteraction.processScope ? 'proc' : 'system';
-                if (typeof data.memoryInteraction.rate === 'number') {
-                    document.getElementById('memoryInteractionRate').textContent = this.formatBytesPerSecond(data.memoryInteraction.rate);
-                } else {
-                    document.getElementById('memoryInteractionRate').textContent = '-';
-                }
-            } else {
-                document.getElementById('memoryInteractionScope').textContent = '-';
-                document.getElementById('memoryInteractionRate').textContent = '-';
-            }
-
-            if (data.memoryInteractionStats) {
-                document.getElementById('memoryInteractionStatsScope').textContent = data.memoryInteractionStats.processScope ? 'proc' : 'system';
-                if (typeof data.memoryInteractionStats.average === 'number') {
-                    document.getElementById('memoryInteractionAvg').textContent = this.formatBytesPerSecond(data.memoryInteractionStats.average);
-                } else {
-                    document.getElementById('memoryInteractionAvg').textContent = '-';
-                }
-                if (typeof data.memoryInteractionStats.max === 'number') {
-                    document.getElementById('memoryInteractionMax').textContent = this.formatBytesPerSecond(data.memoryInteractionStats.max);
-                } else {
-                    document.getElementById('memoryInteractionMax').textContent = '-';
-                }
-            } else {
-                document.getElementById('memoryInteractionStatsScope').textContent = '-';
-                document.getElementById('memoryInteractionAvg').textContent = '-';
-                document.getElementById('memoryInteractionMax').textContent = '-';
             }
             
             // Update session duration
@@ -1267,22 +1104,9 @@ class LidarVisualizer {
         } else {
             // Error state - show dashes
             document.getElementById('cpuUsage').textContent = '-';
-            document.getElementById('cpuUsageAvg').textContent = '-';
             document.getElementById('cpuUsageMax').textContent = '-';
             document.getElementById('memoryUsage').textContent = '-';
-            document.getElementById('memoryUsageAvg').textContent = '-';
             document.getElementById('memoryUsageMax').textContent = '-';
-            document.getElementById('ioReadSpeed').textContent = '-';
-            document.getElementById('ioWriteSpeed').textContent = '-';
-            document.getElementById('ioReadAvg').textContent = '-';
-            document.getElementById('ioReadMax').textContent = '-';
-            document.getElementById('ioWriteAvg').textContent = '-';
-            document.getElementById('ioWriteMax').textContent = '-';
-            document.getElementById('memoryInteractionScope').textContent = '-';
-            document.getElementById('memoryInteractionRate').textContent = '-';
-            document.getElementById('memoryInteractionStatsScope').textContent = '-';
-            document.getElementById('memoryInteractionAvg').textContent = '-';
-            document.getElementById('memoryInteractionMax').textContent = '-';
             document.getElementById('sessionDuration').textContent = '-';
             document.getElementById('trajectoryLengthSystem').textContent = '-';
             // 添加时间信息的错误状态
@@ -1364,13 +1188,6 @@ class LidarVisualizer {
         setInterval(async () => {
             await this.fetchSystemResources();
         }, 1000);
-        
-        // Update backend graph data every 2 seconds (less frequent to reduce load)
-        setInterval(async () => {
-            if (this.settings.showBackendGraph) {
-                await this.updateBackendGraph();
-            }
-        }, 2000);
         
         // Initial status and resource checks
         this.fetchSystemStatus();
@@ -1556,130 +1373,6 @@ class LidarVisualizer {
         }
     }
     
-    // Backend graph visualization methods
-    updateBackendGraphVisualization(data) {
-        if (!this.settings.showBackendGraph) {
-            this.clearBackendGraph();
-            return;
-        }
-        
-        // Create or update the graph group
-        if (!this.backendGraphGroup) {
-            this.backendGraphGroup = new THREE.Group();
-            this.scene.add(this.backendGraphGroup);
-        }
-        
-        // Clear existing graph elements
-        while (this.backendGraphGroup.children.length > 0) {
-            this.backendGraphGroup.remove(this.backendGraphGroup.children[0]);
-        }
-        
-        // Add vertices (poses)
-        if (data.vertices && data.vertices.length > 0) {
-            this.addGraphVertices(data.vertices);
-        }
-        
-        // Add edges
-        if (data.odometryEdges && data.odometryEdges.length > 0) {
-            this.addGraphEdges(data.odometryEdges, data.vertices, 0x00ff00); // Green for odometry
-        }
-        
-        if (data.gnssEdges && data.gnssEdges.length > 0) {
-            this.addGraphGnssEdges(data.gnssEdges, data.vertices, 0x0000ff); // Blue for GNSS
-        }
-        
-        if (data.loopClosureEdges && data.loopClosureEdges.length > 0) {
-            this.addGraphEdges(data.loopClosureEdges, data.vertices, 0xff0000); // Red for loop closure
-        }
-    }
-    
-    addGraphVertices(vertices) {
-        const geometry = new THREE.SphereGeometry(this.settings.graphVertexSize, 8, 6);
-        const material = new THREE.MeshBasicMaterial({ 
-            color: this.settings.graphVertexColor,
-            transparent: true,
-            opacity: 0.8
-        });
-        
-        vertices.forEach((vertex, index) => {
-            if (vertex.position && vertex.position.length >= 3) {
-                const mesh = new THREE.Mesh(geometry, material);
-                mesh.position.set(vertex.position[0], vertex.position[1], vertex.position[2]);
-                this.backendGraphGroup.add(mesh);
-            }
-        });
-    }
-    
-    addGraphEdges(edges, vertices, color) {
-        if (!vertices || vertices.length === 0) return;
-        
-        const material = new THREE.LineBasicMaterial({ 
-            color: color,
-            transparent: true,
-            opacity: 0.6,
-            linewidth: this.settings.graphEdgeThickness
-        });
-        
-        edges.forEach(edge => {
-            if (edge.from !== undefined && edge.to !== undefined && 
-                vertices[edge.from] && vertices[edge.to]) {
-                
-                const fromVertex = vertices[edge.from];
-                const toVertex = vertices[edge.to];
-                
-                if (fromVertex.position && toVertex.position && 
-                    fromVertex.position.length >= 3 && toVertex.position.length >= 3) {
-                    
-                    const geometry = new THREE.BufferGeometry().setFromPoints([
-                        new THREE.Vector3(fromVertex.position[0], fromVertex.position[1], fromVertex.position[2]),
-                        new THREE.Vector3(toVertex.position[0], toVertex.position[1], toVertex.position[2])
-                    ]);
-                    
-                    const line = new THREE.Line(geometry, material);
-                    this.backendGraphGroup.add(line);
-                }
-            }
-        });
-    }
-    
-    addGraphGnssEdges(gnssEdges, vertices, color) {
-        if (!vertices || vertices.length === 0) return;
-        
-        const material = new THREE.LineBasicMaterial({ 
-            color: color,
-            transparent: true,
-            opacity: 0.6,
-            linewidth: this.settings.graphEdgeThickness
-        });
-        
-        gnssEdges.forEach(edge => {
-            if (edge.vertexId !== undefined && edge.gnssPosition && 
-                vertices[edge.vertexId]) {
-                
-                const vertex = vertices[edge.vertexId];
-                
-                if (vertex.position && vertex.position.length >= 3 && 
-                    edge.gnssPosition.length >= 3) {
-                    
-                    const geometry = new THREE.BufferGeometry().setFromPoints([
-                        new THREE.Vector3(vertex.position[0], vertex.position[1], vertex.position[2]),
-                        new THREE.Vector3(edge.gnssPosition[0], edge.gnssPosition[1], edge.gnssPosition[2])
-                    ]);
-                    
-                    const line = new THREE.Line(geometry, material);
-                    this.backendGraphGroup.add(line);
-                }
-            }
-        });
-    }
-    
-    clearBackendGraph() {
-        if (this.backendGraphGroup) {
-            this.scene.remove(this.backendGraphGroup);
-            this.backendGraphGroup = null;
-        }
-    }
-    
     updateColorModeVisibility() {
         this.accumulatedClouds.forEach(cloud => {
             cloud.visible = true;
@@ -1688,41 +1381,6 @@ class LidarVisualizer {
             cloud.visible = this.settings.showDownsampledClouds;
         });
     }
-    
-    updateBackendGraphVisibility() {
-        if (this.settings.showBackendGraph) {
-            // Trigger an update to fetch and display the graph
-            this.updateBackendGraph();
-        } else {
-            this.clearBackendGraph();
-        }
-    }
-    
-    updateBackendGraphColors() {
-        if (this.backendGraphGroup && this.settings.showBackendGraph) {
-            // Update vertex colors
-            this.backendGraphGroup.children.forEach(child => {
-                if (child instanceof THREE.Mesh) {
-                    child.material.color.setHex(this.settings.graphVertexColor);
-                }
-            });
-        }
-    }
-    
-    updateBackendGraphVertexSize() {
-        if (this.backendGraphGroup && this.settings.showBackendGraph) {
-            // Recreate vertices with new size
-            this.updateBackendGraph();
-        }
-    }
-    
-    updateBackendGraphEdgeThickness() {
-        if (this.backendGraphGroup && this.settings.showBackendGraph) {
-            // Recreate edges with new thickness
-            this.updateBackendGraph();
-        }
-    }
-    
 }
 
 // Initialize the visualizer when the page loads

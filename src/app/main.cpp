@@ -5,6 +5,7 @@
 #include "data/read_data.h"
 #include "core/lio.h"
 #include "web/web_server.h"
+#include "tools/system_helper.h"
 
 #include <chrono>
 #include <filesystem>
@@ -28,6 +29,7 @@ struct AppOptions {
     bool parse_error{false};
 };
 
+std::unique_ptr<SystemResourceHelper> system_resource_helper;
 void printUsage(const char* program);
 AppOptions parseArgs(int argc, char** argv);
 void initializeLogger(const LioConfig& config);
@@ -66,6 +68,8 @@ int main(int argc, char** argv)
 
     initializeLogger(config);
     LogConfig(config);
+
+    system_resource_helper = std::make_unique<SystemResourceHelper>();
 
     FileData* file_data_ptr = nullptr;
     auto data = createDataSource(opts, config, file_data_ptr);
@@ -154,6 +158,11 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
     SyncLidarImuData sync_data;
     int idle_after_finish = 0;
     const int idle_finish_limit = 200; // ~1s with 5 ms sleep
+    size_t lidar_frame_count = 0;
+    double cpu_usage = 0.0;
+    size_t used_bytes = 0, total_bytes = 0;
+    double max_cpu_usage = 0.0;
+    size_t max_memory_used = 0;
 
     const auto extR = odom.getExtrinR();
     const auto extT = odom.getExtrinT();
@@ -174,6 +183,7 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
         }
         idle_after_finish = 0;
 
+        lidar_frame_count++;
         double scan_dura = sync_data.end_ts - sync_data.start_ts;
         double imu_dura = sync_data.imu.back().ts - sync_data.imu.front().ts;
         double t1 = sync_data.imu.front().ts - sync_data.start_ts;
@@ -182,6 +192,22 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
         logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}, t2: {:.6f}", scan_dura, imu_dura, t1, t2);
 
         odom.update(sync_data);
+
+        if (lidar_frame_count % 10 == 0) {
+            cpu_usage = system_resource_helper->getCpuUsage();
+            system_resource_helper->getMemoryUsage(used_bytes, total_bytes);
+            max_cpu_usage = system_resource_helper->getMaxCpuUsage();
+            max_memory_used = system_resource_helper->getMaxMemoryUsage();
+            if (web_server && web_server->isRunning()) {
+                web_server->updateSystemResources(cpu_usage * 100.0, used_bytes, total_bytes,
+                                                  max_cpu_usage * 100.0, max_memory_used);
+            }
+            logi("[ System ] cpu_usage: {:.2f}% (max {:.2f}%), mem_usage: {:.2f}GB/{:.2f}GB (max {:.2f}GB)",
+                 cpu_usage * 100.0, max_cpu_usage * 100.0,
+                 used_bytes / (1024.0 * 1024.0 * 1024.0),
+                 total_bytes / (1024.0 * 1024.0 * 1024.0),
+                 max_memory_used / (1024.0 * 1024.0 * 1024.0));
+        }
         if (web_server && web_server->isRunning()) {
             const auto& feats_dense = odom.getUndistorted();
             const auto& feats_down_body = odom.getFeatsDownBody();

@@ -59,22 +59,11 @@ WebServer::WebServer(int port, const std::string& static_dir)
     lio_process_enabled_ = false;
     last_update_time_ = 0;
 
-    // Initialize CPU monitoring
-    last_total_cpu_time_ = 0;
-    last_idle_cpu_time_ = 0;
-    cpu_initialized_ = false;
-
     // Initialize session start time
     session_start_time_ = 0.0;
 
     // Initialize cumulative trajectory distance
     cumulative_trajectory_distance_ = 0.0;
-
-    // Initialize keyframe UTM tracking
-    latest_keyframe_utm_ = V3D::Zero();
-    latest_keyframe_utm_zone_ = 0;
-    latest_keyframe_utm_northp_ = true;
-    latest_keyframe_utm_timestamp_ = 0.0;
 }
 
 WebServer::~WebServer() {
@@ -259,22 +248,6 @@ bool WebServer::handleRequest(int client_sock) {
                 response += "Connection: close\r\n\r\n";
             }
             response += json_data;
-        } else if (path == "/api/graph") {
-            // Serve backend graph data
-            std::string json_data = generateGraphDataJson();
-            content_type = "application/json";
-            
-            response = "HTTP/1.1 200 OK\r\n";
-            response += "Content-Type: " + content_type + "\r\n";
-            response += "Access-Control-Allow-Origin: *\r\n";
-            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
-            if (use_keepalive) {
-                response += "Connection: keep-alive\r\n";
-                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
-            } else {
-                response += "Connection: close\r\n\r\n";
-            }
-            response += json_data;
         } else if (path == "/api/system") {
             // Serve system resources (CPU and memory usage)
             std::string json_data = generateSystemResourcesJson();
@@ -315,89 +288,6 @@ bool WebServer::handleRequest(int client_sock) {
                 response += "Connection: close\r\n\r\n";
             }
             response += json_data;
-        } else if (path == "/api/keyframe-utm") {
-            // Serve latest keyframe UTM coordinate
-            std::string json_data = generateKeyframeUtmJson();
-            content_type = "application/json";
-            
-            response = "HTTP/1.1 200 OK\r\n";
-            response += "Content-Type: " + content_type + "\r\n";
-            response += "Access-Control-Allow-Origin: *\r\n";
-            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
-            if (use_keepalive) {
-                response += "Connection: keep-alive\r\n";
-                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
-            } else {
-                response += "Connection: close\r\n\r\n";
-            }
-            response += json_data;
-        } else if (path == "/api/store-keyframe-utm") {
-            // Store the latest keyframe UTM coordinate
-            size_t stored_count = 0;
-            {
-                std::lock_guard<std::mutex> lock(keyframe_utm_mutex_);
-                if (latest_keyframe_utm_timestamp_ > 0.0) {
-                    StoredKeyframeUtm stored;
-                    stored.pos = latest_keyframe_pos_;
-                    stored.blh = latest_keyframe_blh_;
-                    stored.utm = latest_keyframe_utm_;
-                    stored.zone = latest_keyframe_utm_zone_;
-                    stored.northp = latest_keyframe_utm_northp_;
-                    stored.timestamp = latest_keyframe_utm_timestamp_;
-                    stored_keyframe_utms_.push_back(stored);
-                }
-                stored_count = stored_keyframe_utms_.size();
-            }
-            
-            std::ostringstream json;
-            json << "{\"success\":true,\"stored_count\":" << stored_count << "}";
-            std::string json_data = json.str();
-            content_type = "application/json";
-            
-            response = "HTTP/1.1 200 OK\r\n";
-            response += "Content-Type: " + content_type + "\r\n";
-            response += "Access-Control-Allow-Origin: *\r\n";
-            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
-            if (use_keepalive) {
-                response += "Connection: keep-alive\r\n";
-                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
-            } else {
-                response += "Connection: close\r\n\r\n";
-            }
-            response += json_data;
-        } else if (path == "/api/stored-keyframes") {
-            // Serve list of stored keyframe UTM coordinates as JSON
-            std::string json_data = generateStoredKeyframesJson();
-            content_type = "application/json";
-            
-            response = "HTTP/1.1 200 OK\r\n";
-            response += "Content-Type: " + content_type + "\r\n";
-            response += "Access-Control-Allow-Origin: *\r\n";
-            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
-            if (use_keepalive) {
-                response += "Connection: keep-alive\r\n";
-                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
-            } else {
-                response += "Connection: close\r\n\r\n";
-            }
-            response += json_data;
-        } else if (path == "/api/download-keyframes") {
-            // Serve list of stored keyframe UTM coordinates as CSV
-            std::string csv_data = generateStoredKeyframesCsv();
-            content_type = "text/csv";
-            
-            response = "HTTP/1.1 200 OK\r\n";
-            response += "Content-Type: " + content_type + "\r\n";
-            response += "Content-Disposition: attachment; filename=\"keyframe_utm_coordinates.csv\"\r\n";
-            response += "Access-Control-Allow-Origin: *\r\n";
-            response += "Content-Length: " + std::to_string(csv_data.length()) + "\r\n";
-            if (use_keepalive) {
-                response += "Connection: keep-alive\r\n";
-                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
-            } else {
-                response += "Connection: close\r\n\r\n";
-            }
-            response += csv_data;
         } else {
             // Serve static files
             std::string filepath = static_dir_ + path;
@@ -487,15 +377,6 @@ void WebServer::updateGnssStatus(double timestamp, int satellites, float hrms, f
         std::chrono::system_clock::now().time_since_epoch()).count() / 1000.0;
 }
 
-void WebServer::updateLatestKeyframeUtm(const V3D& pos, const V3D& utm, const V3D& blh, int zone, bool northp, double timestamp) {
-    std::lock_guard<std::mutex> lock(keyframe_utm_mutex_);
-    latest_keyframe_pos_ = pos;
-    latest_keyframe_blh_ = blh;
-    latest_keyframe_utm_ = utm;
-    latest_keyframe_utm_zone_ = zone;
-    latest_keyframe_utm_northp_ = northp;
-    latest_keyframe_utm_timestamp_ = timestamp;
-}
 
 std::string WebServer::generateStatusJson() {
     std::ostringstream json;
@@ -522,76 +403,6 @@ std::string WebServer::generateStatusJson() {
     json << "}";
     json << "}";
 
-    return json.str();
-}
-
-std::string WebServer::generateGraphDataJson() {
-    std::ostringstream json;
-    json << std::fixed << std::setprecision(6);
-    
-    json << "{";
-    
-    // Graph statistics
-    json << "\"statistics\": {";
-    json << "\"numVertices\": " << backend_num_vertices_ << ",";
-    json << "\"numOdometryEdges\": " << backend_num_odometry_edges_ << ",";
-    json << "\"numGnssEdges\": " << backend_num_gnss_edges_ << ",";
-    json << "\"numLoopClosureEdges\": " << backend_num_loop_closure_edges_ << ",";
-    json << "\"lastChi2\": " << backend_last_chi2_ << ",";
-    json << "\"lastIterations\": " << backend_last_iterations_;
-    json << "},";
-    
-    // Vertices (poses)
-    json << "\"vertices\": [";
-    for (size_t i = 0; i < backend_vertices_.size(); ++i) {
-        if (i > 0) json << ",";
-        const auto& pose = backend_vertices_[i];
-        json << "{";
-        json << "\"id\": " << i << ",";
-        json << "\"position\": [" << pose.translation().x() << "," 
-             << pose.translation().y() << "," << pose.translation().z() << "],";
-        
-        // Convert rotation matrix to quaternion for easier handling
-        Eigen::Quaterniond q(pose.rotation());
-        json << "\"orientation\": [" << q.w() << "," << q.x() << "," 
-             << q.y() << "," << q.z() << "]";
-        json << "}";
-    }
-    json << "],";
-    
-    // Odometry edges
-    json << "\"odometryEdges\": [";
-    for (size_t i = 0; i < backend_odometry_edges_.size(); ++i) {
-        if (i > 0) json << ",";
-        const auto& edge = backend_odometry_edges_[i];
-        json << "{\"from\": " << edge.first << ", \"to\": " << edge.second << "}";
-    }
-    json << "],";
-    
-    // GNSS edges
-    json << "\"gnssEdges\": [";
-    for (size_t i = 0; i < backend_gnss_edges_.size(); ++i) {
-        if (i > 0) json << ",";
-        const auto& edge = backend_gnss_edges_[i];
-        json << "{";
-        json << "\"vertexId\": " << edge.first << ",";
-        json << "\"gnssPosition\": [" << edge.second.x() << "," 
-             << edge.second.y() << "," << edge.second.z() << "]";
-        json << "}";
-    }
-    json << "],";
-    
-    // Loop closure edges
-    json << "\"loopClosureEdges\": [";
-    for (size_t i = 0; i < backend_loop_closure_edges_.size(); ++i) {
-        if (i > 0) json << ",";
-        const auto& edge = backend_loop_closure_edges_[i];
-        json << "{\"from\": " << edge.first << ", \"to\": " << edge.second << "}";
-    }
-    json << "]";
-    
-    json << "}";
-    
     return json.str();
 }
 
@@ -636,28 +447,17 @@ void WebServer::updateProcessingTime(double cur_time_consu, double cur_time_icp,
     cur_time_map_inre_ = cur_time_map_inre;
 }
 
-void WebServer::updateBackendGraphData(const std::vector<Eigen::Isometry3d>& vertices,
-                                      const std::vector<std::pair<int, int>>& odometry_edges,
-                                      const std::vector<std::pair<int, V3D>>& gnss_edges,
-                                      const std::vector<std::pair<int, int>>& loop_closure_edges)
+void WebServer::updateSystemResources(double cpu_usage_percent, size_t memory_used_bytes, size_t memory_total_bytes,
+                                      double max_cpu_usage_percent, size_t max_memory_used_bytes)
 {
-    backend_vertices_ = vertices;
-    backend_odometry_edges_ = odometry_edges;
-    backend_gnss_edges_ = gnss_edges;
-    backend_loop_closure_edges_ = loop_closure_edges;
+    std::lock_guard<std::mutex> lock(system_resource_mutex_);
+    cpu_usage_percent_ = cpu_usage_percent;
+    memory_used_bytes_ = memory_used_bytes;
+    memory_total_bytes_ = memory_total_bytes;
+    max_cpu_usage_percent_ = max_cpu_usage_percent;
+    max_memory_used_bytes_ = max_memory_used_bytes;
 }
 
-void WebServer::updateBackendGraphStats(int num_vertices, int num_odometry_edges, 
-                                       int num_gnss_edges, int num_loop_closure_edges,
-                                       double last_chi2, int last_iterations)
-{
-    backend_num_vertices_ = num_vertices;
-    backend_num_odometry_edges_ = num_odometry_edges;
-    backend_num_gnss_edges_ = num_gnss_edges;
-    backend_num_loop_closure_edges_ = num_loop_closure_edges;
-    backend_last_chi2_ = last_chi2;
-    backend_last_iterations_ = last_iterations;
-}
 
 std::string WebServer::generateProcessedDataJson() {
     std::lock_guard<std::mutex> lock(processed_data_mutex_);
@@ -724,590 +524,22 @@ std::string WebServer::getContentType(const std::string& filepath) {
     return "text/plain";
 }
 
-double WebServer::getCpuUsage() {
-    std::ifstream file("/proc/stat");
-    if (!file.is_open()) {
-        return -1.0; // Error reading CPU stats
-    }
-    
-    std::string line;
-    std::getline(file, line);
-    file.close();
-    
-    // Parse the first line which contains overall CPU stats
-    // Format: cpu user nice system idle iowait irq softirq steal guest guest_nice
-    std::istringstream iss(line);
-    std::string cpu_label;
-    unsigned long long user, nice, system, idle, iowait, irq, softirq, steal, guest, guest_nice;
-    
-    iss >> cpu_label >> user >> nice >> system >> idle >> iowait >> irq >> softirq >> steal >> guest >> guest_nice;
-    
-    // Calculate total and idle time
-    unsigned long long total_time = user + nice + system + idle + iowait + irq + softirq + steal + guest + guest_nice;
-    unsigned long long idle_time = idle + iowait;
-    
-    if (!cpu_initialized_) {
-        // First measurement, just store values
-        last_total_cpu_time_ = total_time;
-        last_idle_cpu_time_ = idle_time;
-        cpu_initialized_ = true;
-        return 0.0; // Return 0 for first measurement
-    }
-    
-    // Calculate differences
-    unsigned long long total_diff = total_time - last_total_cpu_time_;
-    unsigned long long idle_diff = idle_time - last_idle_cpu_time_;
-    
-    // Update last values
-    last_total_cpu_time_ = total_time;
-    last_idle_cpu_time_ = idle_time;
-    
-    // Calculate CPU usage percentage
-    if (total_diff == 0) {
-        return 0.0;
-    }
-    
-    double cpu_usage = 100.0 * (1.0 - (double)idle_diff / (double)total_diff);
-    return std::max(0.0, std::min(100.0, cpu_usage)); // Clamp between 0 and 100
-}
-
-void WebServer::getMemoryUsage(size_t& used_bytes, size_t& total_bytes) {
-    used_bytes = 0;
-    total_bytes = 0;
-    
-    std::ifstream file("/proc/meminfo");
-    if (!file.is_open()) {
-        return; // Error reading memory stats
-    }
-    
-    std::string line;
-    size_t mem_total = 0, mem_free = 0, mem_available = 0, buffers = 0, cached = 0;
-    
-    while (std::getline(file, line)) {
-        std::istringstream iss(line);
-        std::string key;
-        size_t value;
-        std::string unit;
-        
-        iss >> key >> value >> unit;
-        
-        if (key == "MemTotal:") {
-            mem_total = value * 1024; // Convert kB to bytes
-        } else if (key == "MemFree:") {
-            mem_free = value * 1024;
-        } else if (key == "MemAvailable:") {
-            mem_available = value * 1024;
-        } else if (key == "Buffers:") {
-            buffers = value * 1024;
-        } else if (key == "Cached:") {
-            cached = value * 1024;
-        }
-    }
-    file.close();
-    
-    total_bytes = mem_total;
-    
-    // Use MemAvailable if available (more accurate), otherwise calculate
-    if (mem_available > 0) {
-        used_bytes = mem_total - mem_available;
-    } else {
-        // Fallback calculation: used = total - free - buffers - cached
-        used_bytes = mem_total - mem_free - buffers - cached;
-    }
-    
-    // Ensure used doesn't exceed total
-    used_bytes = std::min(used_bytes, total_bytes);
-}
-
-void WebServer::resetIoTracking() {
-    io_initialized_ = false;
-    last_io_read_bytes_ = 0;
-    last_io_write_bytes_ = 0;
-    last_io_sample_time_ = 0.0;
-}
-
-void WebServer::resetMemoryInteractionTracking() {
-    memory_interaction_initialized_ = false;
-    last_memory_interaction_total_bytes_ = 0;
-    last_memory_interaction_sample_time_ = 0.0;
-}
-
-bool WebServer::updateMemoryInteractionSample(uint64_t total_bytes, double now_seconds, double& rate_bps) {
-    if (!memory_interaction_initialized_) {
-        last_memory_interaction_total_bytes_ = total_bytes;
-        last_memory_interaction_sample_time_ = now_seconds;
-        memory_interaction_initialized_ = true;
-        return false;
-    }
-
-    double delta_t = now_seconds - last_memory_interaction_sample_time_;
-    if (delta_t <= 0.0) {
-        last_memory_interaction_total_bytes_ = total_bytes;
-        last_memory_interaction_sample_time_ = now_seconds;
-        return false;
-    }
-
-    uint64_t diff = (total_bytes >= last_memory_interaction_total_bytes_) ?
-                    (total_bytes - last_memory_interaction_total_bytes_) : 0;
-    rate_bps = static_cast<double>(diff) / delta_t;
-
-    last_memory_interaction_total_bytes_ = total_bytes;
-    last_memory_interaction_sample_time_ = now_seconds;
-    return true;
-}
-
-bool WebServer::updateIoSample(uint64_t read_total_bytes, uint64_t write_total_bytes,
-                               double now_seconds, double& read_bps, double& write_bps) {
-    if (!io_initialized_) {
-        last_io_read_bytes_ = read_total_bytes;
-        last_io_write_bytes_ = write_total_bytes;
-        last_io_sample_time_ = now_seconds;
-        io_initialized_ = true;
-        return false;
-    }
-
-    double delta_t = now_seconds - last_io_sample_time_;
-    if (delta_t <= 0.0) {
-        last_io_sample_time_ = now_seconds;
-        last_io_read_bytes_ = read_total_bytes;
-        last_io_write_bytes_ = write_total_bytes;
-        return false;
-    }
-
-    uint64_t read_diff = (read_total_bytes >= last_io_read_bytes_) ?
-                         (read_total_bytes - last_io_read_bytes_) : 0;
-    uint64_t write_diff = (write_total_bytes >= last_io_write_bytes_) ?
-                          (write_total_bytes - last_io_write_bytes_) : 0;
-
-    read_bps = static_cast<double>(read_diff) / delta_t;
-    write_bps = static_cast<double>(write_diff) / delta_t;
-
-    last_io_sample_time_ = now_seconds;
-    last_io_read_bytes_ = read_total_bytes;
-    last_io_write_bytes_ = write_total_bytes;
-    return true;
-}
-
-bool WebServer::shouldSkipDiskstatsDevice(const std::string& name) const {
-    return name.rfind("loop", 0) == 0 ||
-           name.rfind("ram", 0) == 0;
-}
-
-WebServer::IoCollectionStatus WebServer::collectIoFromProcSelf(double& read_bps, double& write_bps) {
-    std::ifstream file("/proc/self/io");
-    if (!file.is_open()) {
-        return IoCollectionStatus::Unsupported;
-    }
-
-    uint64_t read_bytes = 0;
-    uint64_t write_bytes = 0;
-    std::string line;
-    while (std::getline(file, line)) {
-        std::istringstream iss(line);
-        std::string key;
-        uint64_t value = 0;
-        if (!(iss >> key >> value)) {
-            continue;
-        }
-        if (!key.empty() && key.back() == ':') {
-            key.pop_back();
-        }
-        if (key == "read_bytes") {
-            read_bytes = value;
-        } else if (key == "write_bytes") {
-            write_bytes = value;
-        }
-    }
-    file.close();
-
-    const double now = std::chrono::duration<double>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    if (!updateIoSample(read_bytes, write_bytes, now, read_bps, write_bps)) {
-        return IoCollectionStatus::NoDataYet;
-    }
-    return IoCollectionStatus::Success;
-}
-
-WebServer::IoCollectionStatus WebServer::collectIoFromDiskstats(double& read_bps, double& write_bps) {
-    std::ifstream file("/proc/diskstats");
-    if (!file.is_open()) {
-        return IoCollectionStatus::Unsupported;
-    }
-
-    uint64_t total_read_sectors = 0;
-    uint64_t total_write_sectors = 0;
-    bool has_data = false;
-    std::string line;
-    while (std::getline(file, line)) {
-        std::istringstream iss(line);
-        uint64_t major = 0, minor = 0;
-        std::string device;
-        uint64_t reads_completed = 0, reads_merged = 0, read_sectors = 0, read_ms = 0;
-        uint64_t writes_completed = 0, writes_merged = 0, write_sectors = 0, write_ms = 0;
-        uint64_t ios_in_progress = 0, time_io_ms = 0, weighted_time_io_ms = 0;
-        if (!(iss >> major >> minor >> device >> reads_completed >> reads_merged >> read_sectors >> read_ms
-              >> writes_completed >> writes_merged >> write_sectors >> write_ms
-              >> ios_in_progress >> time_io_ms >> weighted_time_io_ms)) {
-            continue;
-        }
-
-        if (shouldSkipDiskstatsDevice(device)) {
-            continue;
-        }
-
-        total_read_sectors += read_sectors;
-        total_write_sectors += write_sectors;
-        has_data = true;
-    }
-    file.close();
-
-    if (!has_data) {
-        return IoCollectionStatus::Unsupported;
-    }
-
-    constexpr uint64_t kSectorBytes = 512ULL;
-    uint64_t total_read_bytes = total_read_sectors * kSectorBytes;
-    uint64_t total_write_bytes = total_write_sectors * kSectorBytes;
-
-    const double now = std::chrono::duration<double>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    if (!updateIoSample(total_read_bytes, total_write_bytes, now, read_bps, write_bps)) {
-        return IoCollectionStatus::NoDataYet;
-    }
-    return IoCollectionStatus::Success;
-}
-
-bool WebServer::getIoThroughput(double& read_bps, double& write_bps) {
-    read_bps = 0.0;
-    write_bps = 0.0;
-
-    if (io_stats_source_ == IoStatsSource::ProcSelf) {
-        auto status = collectIoFromProcSelf(read_bps, write_bps);
-        if (status == IoCollectionStatus::Success) {
-            return true;
-        }
-        if (status == IoCollectionStatus::NoDataYet) {
-            return false;
-        }
-        io_stats_source_ = IoStatsSource::None;
-        resetIoTracking();
-    }
-
-    if (io_stats_source_ == IoStatsSource::Diskstats) {
-        auto status = collectIoFromDiskstats(read_bps, write_bps);
-        if (status == IoCollectionStatus::Success) {
-            return true;
-        }
-        if (status == IoCollectionStatus::NoDataYet) {
-            return false;
-        }
-        io_stats_source_ = IoStatsSource::None;
-        resetIoTracking();
-    }
-
-    resetIoTracking();
-    auto proc_status = collectIoFromProcSelf(read_bps, write_bps);
-    if (proc_status != IoCollectionStatus::Unsupported) {
-        io_stats_source_ = IoStatsSource::ProcSelf;
-        return proc_status == IoCollectionStatus::Success;
-    }
-
-    resetIoTracking();
-    auto disk_status = collectIoFromDiskstats(read_bps, write_bps);
-    if (disk_status != IoCollectionStatus::Unsupported) {
-        io_stats_source_ = IoStatsSource::Diskstats;
-        return disk_status == IoCollectionStatus::Success;
-    }
-
-    return false;
-}
-
-WebServer::MemoryRateCollectionStatus WebServer::collectProcessMemoryInteraction(double& rate_bps) {
-    std::ifstream file("/proc/self/stat");
-    if (!file.is_open()) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    std::string line;
-    std::getline(file, line);
-    file.close();
-
-    size_t end_pos = line.find(')');
-    if (end_pos == std::string::npos || end_pos + 2 >= line.size()) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    std::string after = line.substr(end_pos + 2);
-    std::istringstream iss(after);
-    char state;
-    if (!(iss >> state)) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    unsigned long long value = 0;
-    for (int i = 0; i < 6; ++i) {
-        if (!(iss >> value)) {
-            return MemoryRateCollectionStatus::Unsupported;
-        }
-    }
-
-    unsigned long long minflt = 0, cminflt = 0, majflt = 0, cmajflt = 0;
-    if (!(iss >> minflt >> cminflt >> majflt >> cmajflt)) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    uint64_t total_faults = static_cast<uint64_t>(minflt) + static_cast<uint64_t>(majflt);
-    const uint64_t page_size = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
-    uint64_t total_bytes = total_faults * page_size;
-
-    const double now = std::chrono::duration<double>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    if (!updateMemoryInteractionSample(total_bytes, now, rate_bps)) {
-        return MemoryRateCollectionStatus::NoDataYet;
-    }
-
-    return MemoryRateCollectionStatus::Success;
-}
-
-WebServer::MemoryRateCollectionStatus WebServer::collectSystemMemoryInteraction(double& rate_bps) {
-    std::ifstream file("/proc/vmstat");
-    if (!file.is_open()) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    uint64_t pgpgin = 0;
-    uint64_t pgpgout = 0;
-    bool has_in = false, has_out = false;
-    std::string line;
-    while (std::getline(file, line)) {
-        std::istringstream iss(line);
-        std::string key;
-        uint64_t value = 0;
-        if (!(iss >> key >> value)) {
-            continue;
-        }
-        if (key == "pgpgin") {
-            pgpgin = value;
-            has_in = true;
-        } else if (key == "pgpgout") {
-            pgpgout = value;
-            has_out = true;
-        }
-    }
-    file.close();
-
-    if (!has_in && !has_out) {
-        return MemoryRateCollectionStatus::Unsupported;
-    }
-
-    uint64_t total_bytes = (pgpgin + pgpgout) * 1024ULL;
-    const double now = std::chrono::duration<double>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
-
-    if (!updateMemoryInteractionSample(total_bytes, now, rate_bps)) {
-        return MemoryRateCollectionStatus::NoDataYet;
-    }
-
-    return MemoryRateCollectionStatus::Success;
-}
-
-bool WebServer::getMemoryInteractionRate(double& rate_bps) {
-    rate_bps = 0.0;
-
-    auto attemptSource = [this, &rate_bps](MemoryRateSource source) -> MemoryRateCollectionStatus {
-        switch (source) {
-            case MemoryRateSource::ProcessFaults:
-                memory_interaction_process_scope_ = true;
-                return collectProcessMemoryInteraction(rate_bps);
-            case MemoryRateSource::SystemFaults:
-                memory_interaction_process_scope_ = false;
-                return collectSystemMemoryInteraction(rate_bps);
-            default:
-                break;
-        }
-        return MemoryRateCollectionStatus::Unsupported;
-    };
-
-    if (memory_rate_source_ == MemoryRateSource::ProcessFaults) {
-        auto status = attemptSource(MemoryRateSource::ProcessFaults);
-        if (status == MemoryRateCollectionStatus::Success) {
-            return true;
-        }
-        if (status == MemoryRateCollectionStatus::NoDataYet) {
-            return false;
-        }
-        memory_rate_source_ = MemoryRateSource::None;
-        resetMemoryInteractionTracking();
-    }
-
-    if (memory_rate_source_ == MemoryRateSource::SystemFaults) {
-        auto status = attemptSource(MemoryRateSource::SystemFaults);
-        if (status == MemoryRateCollectionStatus::Success) {
-            return true;
-        }
-        if (status == MemoryRateCollectionStatus::NoDataYet) {
-            return false;
-        }
-        memory_rate_source_ = MemoryRateSource::None;
-        resetMemoryInteractionTracking();
-    }
-
-    resetMemoryInteractionTracking();
-    auto process_status = attemptSource(MemoryRateSource::ProcessFaults);
-    if (process_status != MemoryRateCollectionStatus::Unsupported) {
-        memory_rate_source_ = MemoryRateSource::ProcessFaults;
-        return process_status == MemoryRateCollectionStatus::Success;
-    }
-
-    resetMemoryInteractionTracking();
-    auto system_status = attemptSource(MemoryRateSource::SystemFaults);
-    if (system_status != MemoryRateCollectionStatus::Unsupported) {
-        memory_rate_source_ = MemoryRateSource::SystemFaults;
-        return system_status == MemoryRateCollectionStatus::Success;
-    }
-
-    memory_rate_source_ = MemoryRateSource::None;
-    memory_interaction_process_scope_ = true;
-    return false;
-}
-
 std::string WebServer::generateSystemResourcesJson() {
     std::ostringstream json;
     json << std::fixed << std::setprecision(1);
 
-    // Get CPU usage
-    double cpu_usage = getCpuUsage();
-
-    // Get memory usage
-    size_t used_memory, total_memory;
-    getMemoryUsage(used_memory, total_memory);
-
-    // Get IO throughput for this process
-    double io_read_speed = 0.0;
-    double io_write_speed = 0.0;
-    bool io_sample_valid = getIoThroughput(io_read_speed, io_write_speed);
-
-    // Get memory interaction rate (prefer process scope)
-    double memory_interaction_rate = 0.0;
-    bool memory_interaction_valid = getMemoryInteractionRate(memory_interaction_rate);
-    bool memory_interaction_process_scope = memory_interaction_process_scope_;
-
-    // Update aggregated resource stats every 5 seconds
-    double cpu_avg_snapshot = 0.0;
-    double cpu_max_snapshot = 0.0;
-    bool cpu_stats_ready = false;
-    double memory_avg_snapshot = 0.0;
-    size_t memory_max_snapshot = 0;
-    bool memory_stats_ready = false;
-    double io_avg_read_snapshot = 0.0;
-    double io_avg_write_snapshot = 0.0;
-    double io_max_read_snapshot = 0.0;
-    double io_max_write_snapshot = 0.0;
-    bool io_stats_ready = false;
-    double memory_interaction_avg_snapshot = 0.0;
-    double memory_interaction_max_snapshot = 0.0;
-    bool memory_interaction_stats_ready = false;
-    bool memory_interaction_stats_process_scope = resource_stats_memory_interaction_process_scope_;
-
+    double cpu_usage_percent = -1.0;
+    size_t memory_used_bytes = 0;
+    size_t memory_total_bytes = 0;
+    double max_cpu_usage_percent = -1.0;
+    size_t max_memory_used_bytes = 0;
     {
-        std::lock_guard<std::mutex> lock(resource_stats_mutex_);
-        const double now_seconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-
-        if (!resource_stats_snapshot_initialized_) {
-            resource_stats_last_snapshot_time_ = now_seconds;
-            resource_stats_snapshot_initialized_ = true;
-        }
-
-        const bool cpu_sample_valid = cpu_usage >= 0.0;
-        const bool memory_sample_valid = total_memory > 0;
-        const bool io_stats_valid = io_sample_valid;
-        const bool memory_interaction_sample_valid = memory_interaction_valid;
-
-        if (cpu_sample_valid) {
-            resource_stats_cpu_total_sum_ += cpu_usage;
-            resource_stats_cpu_total_count_ += 1;
-            resource_stats_cpu_total_max_ = std::max(resource_stats_cpu_total_max_, cpu_usage);
-        }
-
-        if (memory_sample_valid) {
-            resource_stats_memory_total_sum_ += static_cast<double>(used_memory);
-            resource_stats_memory_total_count_ += 1;
-            resource_stats_memory_total_max_ = std::max(resource_stats_memory_total_max_, used_memory);
-        }
-
-        if (io_stats_valid) {
-            resource_stats_io_read_total_sum_ += io_read_speed;
-            resource_stats_io_write_total_sum_ += io_write_speed;
-            resource_stats_io_sample_count_ += 1;
-            resource_stats_io_read_max_ = std::max(resource_stats_io_read_max_, io_read_speed);
-            resource_stats_io_write_max_ = std::max(resource_stats_io_write_max_, io_write_speed);
-        }
-
-        if (memory_interaction_sample_valid) {
-            resource_stats_memory_interaction_total_sum_ += memory_interaction_rate;
-            resource_stats_memory_interaction_count_ += 1;
-            resource_stats_memory_interaction_max_ = std::max(resource_stats_memory_interaction_max_, memory_interaction_rate);
-            resource_stats_memory_interaction_process_scope_ = memory_interaction_process_scope;
-        }
-
-        if (now_seconds - resource_stats_last_snapshot_time_ >= resource_stats_snapshot_interval_seconds_) {
-            if (resource_stats_cpu_total_count_ > 0) {
-                resource_stats_cpu_avg_latest_ = resource_stats_cpu_total_sum_ / resource_stats_cpu_total_count_;
-                resource_stats_cpu_max_latest_ = resource_stats_cpu_total_max_;
-                resource_stats_cpu_available_ = true;
-            } else {
-                resource_stats_cpu_available_ = false;
-            }
-
-            if (resource_stats_memory_total_count_ > 0) {
-                resource_stats_memory_avg_latest_ = resource_stats_memory_total_sum_ / resource_stats_memory_total_count_;
-                resource_stats_memory_max_latest_ = resource_stats_memory_total_max_;
-                resource_stats_memory_available_ = true;
-            } else {
-                resource_stats_memory_available_ = false;
-            }
-
-            if (resource_stats_io_sample_count_ > 0) {
-                resource_stats_io_read_avg_latest_ = resource_stats_io_read_total_sum_ / resource_stats_io_sample_count_;
-                resource_stats_io_write_avg_latest_ = resource_stats_io_write_total_sum_ / resource_stats_io_sample_count_;
-                resource_stats_io_read_max_latest_ = resource_stats_io_read_max_;
-                resource_stats_io_write_max_latest_ = resource_stats_io_write_max_;
-                resource_stats_io_available_ = true;
-            } else {
-                resource_stats_io_available_ = false;
-            }
-
-            if (resource_stats_memory_interaction_count_ > 0) {
-                resource_stats_memory_interaction_avg_latest_ = resource_stats_memory_interaction_total_sum_ /
-                    resource_stats_memory_interaction_count_;
-                resource_stats_memory_interaction_max_latest_ = resource_stats_memory_interaction_max_;
-                resource_stats_memory_interaction_available_ = true;
-            } else {
-                resource_stats_memory_interaction_available_ = false;
-            }
-
-            resource_stats_last_snapshot_time_ = now_seconds;
-        }
-
-        cpu_avg_snapshot = resource_stats_cpu_avg_latest_;
-        cpu_max_snapshot = resource_stats_cpu_max_latest_;
-        cpu_stats_ready = resource_stats_cpu_available_;
-        memory_avg_snapshot = resource_stats_memory_avg_latest_;
-        memory_max_snapshot = resource_stats_memory_max_latest_;
-        memory_stats_ready = resource_stats_memory_available_;
-        io_avg_read_snapshot = resource_stats_io_read_avg_latest_;
-        io_avg_write_snapshot = resource_stats_io_write_avg_latest_;
-        io_max_read_snapshot = resource_stats_io_read_max_latest_;
-        io_max_write_snapshot = resource_stats_io_write_max_latest_;
-        io_stats_ready = resource_stats_io_available_;
-        memory_interaction_avg_snapshot = resource_stats_memory_interaction_avg_latest_;
-        memory_interaction_max_snapshot = resource_stats_memory_interaction_max_latest_;
-        memory_interaction_stats_ready = resource_stats_memory_interaction_available_;
-        memory_interaction_stats_process_scope = resource_stats_memory_interaction_process_scope_;
+        std::lock_guard<std::mutex> lock(system_resource_mutex_);
+        cpu_usage_percent = cpu_usage_percent_;
+        memory_used_bytes = memory_used_bytes_;
+        memory_total_bytes = memory_total_bytes_;
+        max_cpu_usage_percent = max_cpu_usage_percent_;
+        max_memory_used_bytes = max_memory_used_bytes_;
     }
 
     // Calculate session duration and get trajectory distance
@@ -1326,96 +558,38 @@ std::string WebServer::generateSystemResourcesJson() {
             session_duration = current_time - session_start_time_;
         }
     }
-    
+
     json << "{";
 
-    if (cpu_usage >= 0) {
-        json << "\"cpuUsage\": " << cpu_usage;
+    if (cpu_usage_percent >= 0) {
+        json << "\"cpuUsage\": " << cpu_usage_percent;
     } else {
         json << "\"cpuUsage\": null";
     }
 
     json << ",";
-
-    if (cpu_stats_ready) {
-        json << "\"cpuStats\": {";
-        json << "\"average\": " << std::fixed << std::setprecision(1) << cpu_avg_snapshot << ",";
-        json << "\"max\": " << std::fixed << std::setprecision(1) << cpu_max_snapshot << ",";
-        json << "\"updateIntervalSeconds\": " << resource_stats_snapshot_interval_seconds_;
-        json << "}";
+    if (max_cpu_usage_percent >= 0) {
+        json << "\"cpuUsageMax\": " << max_cpu_usage_percent;
     } else {
-        json << "\"cpuStats\": null";
+        json << "\"cpuUsageMax\": null";
     }
 
     json << ",";
 
-    if (total_memory > 0) {
+    if (memory_total_bytes > 0) {
         json << "\"memoryUsage\": {";
-        json << "\"used\": " << used_memory << ",";
-        json << "\"total\": " << total_memory;
+        json << "\"used\": " << memory_used_bytes << ",";
+        json << "\"total\": " << memory_total_bytes;
         json << "}";
     } else {
         json << "\"memoryUsage\": null";
     }
 
     json << ",";
-
-    if (memory_stats_ready) {
-        json << "\"memoryStats\": {";
-        json << "\"averageUsed\": " << static_cast<size_t>(memory_avg_snapshot) << ",";
-        json << "\"maxUsed\": " << memory_max_snapshot << ",";
-        json << "\"updateIntervalSeconds\": " << resource_stats_snapshot_interval_seconds_;
-        json << "}";
+    if (max_memory_used_bytes > 0) {
+        json << "\"memoryUsageMax\": " << max_memory_used_bytes;
     } else {
-        json << "\"memoryStats\": null";
-    }
-
-    json << ",";
-
-    if (io_sample_valid) {
-        json << "\"ioUsage\": {";
-        json << "\"readBps\": " << io_read_speed << ",";
-        json << "\"writeBps\": " << io_write_speed;
-        json << "}";
-    } else {
-        json << "\"ioUsage\": null";
-    }
-
-    json << ",";
-
-    if (io_stats_ready) {
-        json << "\"ioStats\": {";
-        json << "\"averageReadBps\": " << io_avg_read_snapshot << ",";
-        json << "\"averageWriteBps\": " << io_avg_write_snapshot << ",";
-        json << "\"maxReadBps\": " << io_max_read_snapshot << ",";
-        json << "\"maxWriteBps\": " << io_max_write_snapshot << ",";
-        json << "\"updateIntervalSeconds\": " << resource_stats_snapshot_interval_seconds_;
-        json << "}";
-    } else {
-        json << "\"ioStats\": null";
-    }
-
-    json << ",";
-
-    if (memory_interaction_valid) {
-        json << "\"memoryInteraction\": {";
-        json << "\"rate\": " << memory_interaction_rate << ",";
-        json << "\"processScope\": " << (memory_interaction_process_scope ? "true" : "false") << "}";
-    } else {
-        json << "\"memoryInteraction\": null";
-    }
-
-    json << ",";
-
-    if (memory_interaction_stats_ready) {
-        json << "\"memoryInteractionStats\": {";
-        json << "\"average\": " << memory_interaction_avg_snapshot << ",";
-        json << "\"max\": " << memory_interaction_max_snapshot << ",";
-        json << "\"processScope\": " << (memory_interaction_stats_process_scope ? "true" : "false") << ",";
-        json << "\"updateIntervalSeconds\": " << resource_stats_snapshot_interval_seconds_;
-        json << "}";
-    } else {
-        json << "\"memoryInteractionStats\": null";
+        json << "\"memoryUsageMax\": null";
     }
 
     json << ",";
@@ -1429,91 +603,7 @@ std::string WebServer::generateSystemResourcesJson() {
     json << "\"mapIncrement\": " << cur_time_map_inre_;
     json << "}";
     
-    json << "}"; // 这个闭合大括号之前被注释掉了，现在恢复
-    
-    return json.str();
-}
-
-std::string WebServer::generateKeyframeUtmJson() {
-    std::lock_guard<std::mutex> lock(keyframe_utm_mutex_);
-    
-    std::ostringstream json;
-    json << std::fixed << std::setprecision(6);
-    
-    json << "{";
-    json << "\"available\": " << (latest_keyframe_utm_timestamp_ > 0.0 ? "true" : "false") << ",";
-    if (latest_keyframe_utm_timestamp_ > 0.0) {
-        json << "\"pos\": [" << latest_keyframe_pos_.x() << "," << latest_keyframe_pos_.y() << "," << latest_keyframe_pos_.z() << "],";
-        json << "\"utm\": [" << latest_keyframe_utm_.x() << "," << latest_keyframe_utm_.y() << "," << latest_keyframe_utm_.z() << "],";
-        json << "\"zone\": " << latest_keyframe_utm_zone_ << ",";
-        json << "\"northp\": " << (latest_keyframe_utm_northp_ ? "true" : "false") << ",";
-        json << "\"timestamp\": " << latest_keyframe_utm_timestamp_;
-    } else {
-        json << "\"pos\": null,";
-        json << "\"utm\": null,";
-        json << "\"zone\": 0,";
-        json << "\"northp\": true,";
-        json << "\"timestamp\": 0.0";
-    }
     json << "}";
     
     return json.str();
-}
-
-std::string WebServer::generateStoredKeyframesJson() {
-    std::lock_guard<std::mutex> lock(keyframe_utm_mutex_);
-    
-    std::ostringstream json;
-    json << std::fixed << std::setprecision(6);
-    
-    json << "{";
-    json << "\"count\": " << stored_keyframe_utms_.size() << ",";
-    json << "\"keyframes\": [";
-    for (size_t i = 0; i < stored_keyframe_utms_.size(); ++i) {
-        if (i > 0) json << ",";
-        const auto& kf = stored_keyframe_utms_[i];
-        json << "{";
-        json << "\"index\": " << i << ",";
-        json << "\"pos\": [" << kf.pos.x() << "," << kf.pos.y() << "," << kf.pos.z() << "],";
-        json << "\"utm\": [" << kf.utm.x() << "," << kf.utm.y() << "," << kf.utm.z() << "],";
-        json << "\"blh\": [" << kf.blh.x() << "," << kf.blh.y() << "," << kf.blh.z() << "],";
-        json << "\"zone\": " << kf.zone << ",";
-        json << "\"northp\": " << (kf.northp ? "true" : "false") << ",";
-        json << "\"timestamp\": " << kf.timestamp;
-        json << "}";
-    }
-    json << "]";
-    json << "}";
-    
-    return json.str();
-}
-
-std::string WebServer::generateStoredKeyframesCsv() {
-    std::lock_guard<std::mutex> lock(keyframe_utm_mutex_);
-    
-    std::ostringstream csv;
-    
-    // CSV header
-    csv << "Index,X,Y,Z,Latitude,Longitude,Height,UTM_Easting,UTM_Northing,Timestamp,Zone,Northp\n";
-    
-    // CSV data
-    for (size_t i = 0; i < stored_keyframe_utms_.size(); ++i) {
-        const auto& kf = stored_keyframe_utms_[i];
-        csv << i << ",";
-        csv << std::fixed << std::setprecision(9);
-        csv << kf.pos.x() << ",";
-        csv << kf.pos.y() << ",";
-        csv << kf.pos.z() << ",";
-        csv << kf.blh.x() << ",";
-        csv << kf.blh.y() << ",";
-        csv << std::fixed << std::setprecision(3);
-        csv << kf.blh.z() << ",";
-        csv << kf.utm.x() << ",";
-        csv << kf.utm.y() << ",";
-        csv << kf.timestamp << ",";
-        csv << kf.zone << ",";
-        csv << (kf.northp ? "true" : "false") << "\n";
-    }
-    
-    return csv.str();
 }
