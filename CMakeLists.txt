@@ -7,26 +7,32 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_BUILD_TYPE "Release")
 
 option(BUILD_TESTS "Build test executables" OFF)
+option(USE_MIMALLOC "Use mimalloc to override default allocator" ON)
+option(USE_NATIVE_ARCH "Use -mcpu/-mtune or -march/-mtune native when not cross-compiling" ON)
+set(ARM_CPU "cortex-a76.cortex-a55" CACHE STRING "ARM cpu for -mcpu (e.g., cortex-a76.cortex-a55 for RK3588).")
+set(ARM_TUNE "cortex-a76" CACHE STRING "ARM tune for -mtune (e.g., cortex-a76).")
+set(X86_ARCH "" CACHE STRING "x86 arch for -march (e.g., x86-64-v3).")
+set(X86_TUNE "" CACHE STRING "x86 tune for -mtune (e.g., generic).")
 
-# set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(USE_MIMALLOC)
+  set(MIMALLOC_ROOT "${PROJECT_SOURCE_DIR}/thirdparty/mimalloc-2.1.6")
+  set(MI_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(MI_BUILD_STATIC ON CACHE BOOL "" FORCE)
+  set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
+  set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(MI_OVERRIDE ON CACHE BOOL "" FORCE)
+  add_subdirectory("${MIMALLOC_ROOT}" EXCLUDE_FROM_ALL)
 
-# Specific settings for Release build
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-    # 64-bit ARM optimizations (e.g., RK3588 and Jetson Orin NX)
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mcpu=native -mtune=native -ffast-math")
-    message(STATUS "Using 64-bit ARM optimizations: -O3 -mcpu=native -mtune=native -ffast-math")
-  else()
-    # 32-bit ARM optimizations with NEON support
-    set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mcpu=native -mtune=native -mfpu=neon -ffast-math")
-    message(STATUS "Using 32-bit ARM optimizations: -O3 -mcpu=native -mtune=native -mfpu=neon -ffast-math")
-  endif()
-  add_definitions(-DARM_ARCH)
+  function(enable_mimalloc target_name)
+    target_link_libraries(${target_name} PRIVATE mimalloc-static)
+  endfunction()
+endif()
+
+
+if(CMAKE_CROSSCOMPILING)
+  include(${CMAKE_SOURCE_DIR}/cmake/cross-compile.cmake)
 else()
-  # x86-64 (Intel/AMD) optimizations
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops")
-  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops") 
-  add_definitions(-DX86_ARCH)
+  include(${CMAKE_SOURCE_DIR}/cmake/native-build.cmake)
 endif()
 
 
@@ -36,20 +42,12 @@ find_package(PkgConfig)
 
 set(ZMQ_LIBS "")
 set(ZMQ_INCLUDES "")
-if(PkgConfig_FOUND)
-    pkg_check_modules(ZMQ libzmq)
-    if(ZMQ_FOUND)
-        list(APPEND ZMQ_LIBS ${ZMQ_LIBRARIES})
-        list(APPEND ZMQ_INCLUDES ${ZMQ_INCLUDE_DIRS})
-    endif()
+find_library(ZMQ_LIB NAMES zmq)
+if(NOT ZMQ_LIB)
+    message(FATAL_ERROR "ZeroMQ library not found. Please install libzmq-dev.")
 endif()
-if(ZMQ_LIBS STREQUAL "")
-    find_library(ZMQ_LIB NAMES zmq)
-    if(NOT ZMQ_LIB)
-        message(FATAL_ERROR "ZeroMQ library not found. Please install libzmq-dev.")
-    endif()
-    list(APPEND ZMQ_LIBS ${ZMQ_LIB})
-endif()
+list(APPEND ZMQ_LIBS ${ZMQ_LIB})
+
 
 # fmt and fmtlog (vendored to avoid building extra tests)
 add_library(fmt_ext STATIC
@@ -73,7 +71,7 @@ set(PROTO_FILES
 )
 
 # Generate proto files in build directory
-set(PROTO_GEN_DIR ${CMAKE_BINARY_DIR}/generated)
+set(PROTO_GEN_DIR ${CMAKE_BINARY_DIR}/progen)
 file(MAKE_DIRECTORY ${PROTO_GEN_DIR})
 
 # Configure protobuf generation
@@ -94,8 +92,6 @@ add_custom_command(
     VERBATIM
 )
 
-# Set generated files properties
-set_source_files_properties(${PROTO_SRCS} ${PROTO_HDRS} PROPERTIES GENERATED TRUE)
 
 add_library(proto_objs STATIC ${PROTO_SRCS})
 target_include_directories(proto_objs PUBLIC ${PROTO_GEN_DIR} ${Protobuf_INCLUDE_DIRS})
@@ -130,6 +126,9 @@ set(SRC_FILES
 )
 
 add_executable(fastlivo-fmi ${SRC_FILES})
+if(USE_MIMALLOC)
+  enable_mimalloc(fastlivo-fmi)
+endif()
 target_include_directories(fastlivo-fmi PRIVATE
     thirdparty
     ${CMAKE_SOURCE_DIR}
@@ -156,6 +155,9 @@ target_link_libraries(fastlivo-fmi PRIVATE
 if(BUILD_TESTS)
     find_package(PCL REQUIRED)
     add_executable(test_pointcloud src/test/test_pointcloud.cpp)
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_pointcloud)
+    endif()
     target_include_directories(test_pointcloud PRIVATE
         thirdparty
         ${CMAKE_SOURCE_DIR}
@@ -179,6 +181,9 @@ if(BUILD_TESTS)
         src/tools/read_config.cpp
         src/tools/logger.cpp
     )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_downsample)
+    endif()
     target_include_directories(test_downsample PRIVATE
         thirdparty
         ${CMAKE_SOURCE_DIR}
@@ -213,6 +218,9 @@ if(BUILD_TESTS)
         src/tools/read_config.cpp
         src/tools/logger.cpp
     )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_downsample2)
+    endif()
     target_include_directories(test_downsample2 PRIVATE
         thirdparty
         ${CMAKE_SOURCE_DIR}
