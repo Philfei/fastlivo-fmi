@@ -426,7 +426,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         const double t_build_start = WallTime();
         BuildResidualListOMP(pv_list_, ptpl_list_);
         const double t_build_end = WallTime();
-        build_residual_time = (t_build_end - t_build_start) * 1000.0;
+        build_residual_time += (t_build_end - t_build_start) * 1000.0;
 
         for (const auto& ptpl : ptpl_list_) { total_residual += std::fabs(ptpl.dis_to_plane_); }
         effct_feat_num_ = static_cast<int>(ptpl_list_.size());

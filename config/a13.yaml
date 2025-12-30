@@ -78,4 +78,4 @@ save:
   traj_save_path: "./logs/traj.txt"
   log_save_path: "./logs/"
   pcd_save_en: false
-  pcd_save_path: ""
+  pcd_save_path: "./logs/pcd/"

@@ -122,6 +122,7 @@ set(SRC_FILES
     src/tools/read_config.cpp
     src/tools/logger.cpp
     src/tools/pulish_result.cpp
+    src/tools/pcd_tool.cpp
     web/web_server.cpp
 )
 

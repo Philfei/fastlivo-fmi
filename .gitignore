@@ -7,3 +7,4 @@ protobuf/progen
 reference
 # compare_code
 script/controlpoints
+_proto_gen

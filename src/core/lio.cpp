@@ -1,6 +1,7 @@
 #include "core/lio.h"
 
 #include "tools/logger.h"
+#include "tools/pcd_tool.h"
 
 #include <Eigen/Geometry>
 #include <chrono>
@@ -263,6 +264,7 @@ void Odom::processImu(const SyncLidarImuData& data)
     state_propagat_ = state_;
     voxelmap_manager_->state_ = state_;
     voxelmap_manager_->feats_undistort_ = feats_undistort_;
+    frame_end_ts_ = data.end_ts;
 }
 
 void Odom::stateEstimationAndMapping() { 
@@ -337,6 +339,13 @@ void Odom::handleLIO()
         feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_);
     logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms", 
         (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0);
+
+    // if save pointcloud to pcd file
+    if (config_.save_pcd_en)
+    {
+        std::string pcd_path = config_.pcd_path + std::to_string(frame_end_ts_) + ".pcd";
+        PcdTool::WritePointCloudToPcd(pcd_path, *feats_down_body_, true, true);
+    }
 }
 
 void Odom::gravityAlignment()

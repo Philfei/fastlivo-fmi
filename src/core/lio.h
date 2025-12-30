@@ -89,6 +89,7 @@ private:
     M3D extR_{M3D::Identity()};
     V3D extT_{V3D::Zero()};
 
+    double frame_end_ts_{0.0};
     std::string traj_save_path_;
     std::ofstream traj_ofs_;
 };
