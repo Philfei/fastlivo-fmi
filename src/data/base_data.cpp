@@ -39,7 +39,6 @@ bool LidarImuData::getSyncLidarImuData(SyncLidarImuData& sync_data) {
         return false;
     }
 
-    // sync_data.pointcloud = std::move(pointcloud_data.front());
     sync_data.pointcloud = pointcloud_data.front();
     sync_data.start_ts = start_ts;
     sync_data.end_ts = end_ts;
@@ -65,6 +64,7 @@ bool LidarImuData::getSyncLidarImuData2(SyncLidarImuData& sync_data) {
     if (imu_data.empty() || pointcloud_data.empty()) {
         return false;
     }
+    sync_data.imu.clear();
     PointCloudPtr cloud = pointcloud_data.front();
     if (!cloud || cloud->empty()) {
         pointcloud_data.pop_front();
@@ -78,7 +78,6 @@ bool LidarImuData::getSyncLidarImuData2(SyncLidarImuData& sync_data) {
         return false;
     }
 
-    // sync_data.pointcloud = std::move(pointcloud_data.front());
     sync_data.pointcloud = pointcloud_data.front();
     sync_data.start_ts = start_ts;
     sync_data.end_ts = end_ts;
@@ -87,6 +86,8 @@ bool LidarImuData::getSyncLidarImuData2(SyncLidarImuData& sync_data) {
         sync_data.imu.emplace_back(*imu_iter);
         ++imu_iter;
     }
+    sync_data.imu.emplace_back(*imu_iter);
+    ++imu_iter;
     imu_data.erase(imu_data.begin(), imu_iter);
     
     pointcloud_data.pop_front();

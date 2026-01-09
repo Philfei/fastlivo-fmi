@@ -16,9 +16,10 @@ ImuProcess::ImuProcess()
       mean_gyr_(0.0, 0.0, 0.0),
       angvel_last_(V3D::Zero()),
       acc_s_last_(V3D::Zero()),
-      unbiased_gyr_(V3D::Zero()),
       lid_offset_to_imu_(V3D::Zero()),
       lid_rot_to_imu_(M3D::Identity()),
+      dtheta0(V3D::Zero()),
+      dvel0(V3D::Zero()),
       imu_mean_acc_norm_(0.0),
       first_lidar_time_(0.0),
       last_prop_end_time_(0.0),
@@ -181,7 +182,8 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
         if (tail.ts < prop_beg_time) { continue; }
 
         angvel_avr = 0.5 * (head.gyr + tail.gyr) - state.bias_g;
-        acc_avr = 0.5 * (head.acc + tail.acc) * G_m_s2 / mean_acc_.norm() - state.bias_a;
+        acc_avr = 0.5 * (head.acc + tail.acc) * G_m_s2 / imu_mean_acc_norm_ - state.bias_a;
+        // acc_avr = 0.5 * (head.acc + tail.acc) - state.bias_a;
 
         double dt = 0.0;
         double offs_t = 0.0;
@@ -282,27 +284,261 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
     imu_pose_.clear();
 }
 
-void ImuProcess::Process(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out)
+void ImuProcess::UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out)
+{
+    pcl_out.reset();
+    if (!lidar_meas.pointcloud || lidar_meas.pointcloud->empty()) { return; }
+
+    if (lidar_meas.imu.empty()) {
+        logw("[IMU] No IMU data, skip undistortion.");
+        pcl_out = std::make_shared<PointCloud>(*lidar_meas.pointcloud);
+        return;
+    }
+
+    pcl_wait_proc_.assign(lidar_meas.pointcloud->begin(), lidar_meas.pointcloud->end());
+    imu_pose_with_integral_.clear();
+
+    std::deque<ImuData, Eigen::aligned_allocator<ImuData>> v_imu = lidar_meas.imu;
+    if (has_last_imu_) { v_imu.push_front(last_imu_); }
+    if (v_imu.size() < 2) {
+        logw("[IMU] Not enough IMU samples for propagation.");
+        pcl_out = std::make_shared<PointCloud>(pcl_wait_proc_);
+        return;
+    }
+
+    const double prop_beg_time = last_prop_end_time_ == 0.0 ? lidar_meas.start_ts : last_prop_end_time_;
+    const double prop_end_time = lidar_meas.end_ts;
+
+    V3D acc_imu = acc_s_last_;
+    V3D angvel = angvel_last_;
+    V3D vel_imu = state.vel;
+    V3D pos_imu = state.pos;
+    M3D R_imu = state.rot;
+
+    imu_pose_with_integral_.push_back(Pose6DWithIntegral::set_pose6d(
+        0.0, acc_imu, angvel, dtheta0, dvel0, vel_imu, pos_imu, R_imu));
+
+    for (size_t i = 0; i < v_imu.size(); ++i) {
+        const ImuData& imu = v_imu[i];
+        if (imu.ts < prop_beg_time) { continue; }
+
+        angvel = imu.gyr - state.bias_g;
+        acc_imu = imu.acc - state.bias_a;
+        // acc_imu = imu.acc * G_m_s2 / imu_mean_acc_norm_ - state.bias_a;
+
+        double dt = 0.0;
+        double offs_t = 0.0;
+        if (i == 0) {
+            dt = imu.ts - prop_beg_time;
+            offs_t = imu.ts - prop_beg_time;
+        }
+        else if (i == v_imu.size() - 1) {
+            dt = prop_end_time - v_imu[i - 1].ts;
+            offs_t = prop_end_time - prop_beg_time;
+        }
+        else {
+            dt = imu.ts - v_imu[i - 1].ts;
+            offs_t = imu.ts - prop_beg_time;
+        }
+
+        if (dt <= 0.0) { continue; }
+
+        M3D acc_skew;
+        acc_skew << SKEW_SYM_MATRX(acc_imu);
+
+        MD(DIM_STATE, DIM_STATE) F_x = MD(DIM_STATE, DIM_STATE)::Identity();
+        MD(DIM_STATE, DIM_STATE) cov_w = MD(DIM_STATE, DIM_STATE)::Zero();
+
+        F_x.block<3, 3>(0, 0) = Exp(angvel, -dt);
+        if (ba_bg_est_en_) { F_x.block<3, 3>(0, 9) = -eye3d_ * dt; }
+        F_x.block<3, 3>(3, 6) = eye3d_ * dt;
+        F_x.block<3, 3>(6, 0) = -R_imu * acc_skew * dt;
+        if (ba_bg_est_en_) { 
+            F_x.block<3, 3>(6, 12) = -R_imu * dt;
+            F_x.block<3 ,3>(9, 9) *= (1 - dt/100);
+            F_x.block<3, 3>(12, 12) *= (1 - dt/100);
+        }
+        if (gravity_est_en_) { F_x.block<3, 3>(6, 15) = eye3d_ * dt; }
+
+        // cov_w.block<3, 3>(0, 0).diagonal() = cov_gyr_ * dt * dt;
+        // cov_w.block<3, 3>(6, 6) = cov_acc_.asDiagonal() * dt * dt;
+        // cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt * dt;
+        // cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt * dt;
+
+        cov_w.block<3, 3>(0, 0).diagonal() = cov_gyr_ * dt;
+        cov_w.block<3, 3>(6, 6) = R_imu * cov_acc_.asDiagonal() * R_imu.transpose() * dt;
+        cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt;
+        cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt;
+
+        cov_w = (F_x * cov_w * F_x.transpose() + cov_w) / 2.0;
+
+        state.cov = F_x * state.cov * F_x.transpose() + cov_w;
+
+        V3D dtheta1 = angvel * dt;
+        V3D dvel1 = acc_imu * dt;
+        V3D dvfb = dvel1 + dtheta1.cross(dvel1) / 2.0 + (dtheta0.cross(dvel1) + dvel0.cross(dtheta1)) / 12.0;
+        V3D theta_temp = dtheta1 + dtheta0.cross(dtheta1) / 12.0;
+
+        V3D vel_new = vel_imu + R_imu * dvfb + state.gravity * dt;
+        pos_imu = pos_imu + (vel_imu + vel_new) * dt / 2.0;
+        vel_imu = vel_new;
+        R_imu = R_imu * Exp(theta_temp, 1.0);
+
+        imu_pose_with_integral_.push_back(Pose6DWithIntegral::set_pose6d(
+            offs_t, acc_imu, angvel, dtheta0, dvel0, vel_imu, pos_imu, R_imu));
+    
+        dtheta0 = dtheta1;
+        dvel0 = dvel1;
+        angvel_last_ = angvel;
+        acc_s_last_ = acc_imu;
+    }
+
+    state.vel = vel_imu;
+    state.rot = R_imu;
+    state.pos = pos_imu;
+
+    last_imu_ = v_imu.back();
+    has_last_imu_ = true;
+    last_prop_end_time_ = prop_end_time;
+
+    if (pcl_wait_proc_.empty() || imu_pose_with_integral_.size() < 2) {
+        pcl_out = std::make_shared<PointCloud>(pcl_wait_proc_);
+        imu_pose_with_integral_.clear();
+        return;
+    }
+
+    std::sort(pcl_wait_proc_.begin(), pcl_wait_proc_.end(), [](const Point& a, const Point& b) 
+            { return a.time_offset < b.time_offset; });
+    auto it_pcl = pcl_wait_proc_.end() - 1;
+    M3D extR_Ri = lid_rot_to_imu_.transpose() * state.rot.transpose();
+    V3D exrR_extT = lid_rot_to_imu_.transpose() * lid_offset_to_imu_;
+
+    for (auto it_kp = imu_pose_with_integral_.end() - 1; it_kp != imu_pose_with_integral_.begin(); --it_kp) {
+        auto head = it_kp - 1;
+        M3D R_imu_k;
+        R_imu_k << MAT_FROM_ARRAY(head->rot);
+        V3D vel_imu_k(VEC_FROM_ARRAY(head->vel));
+        V3D pos_imu_k(VEC_FROM_ARRAY(head->pos));
+
+        V3D dtheta0_k(VEC_FROM_ARRAY(it_kp->dtheta0));
+        V3D dvel0_k(VEC_FROM_ARRAY(it_kp->dvel0));
+        V3D acc_imu_k(VEC_FROM_ARRAY(it_kp->acc));
+        V3D angvel_k(VEC_FROM_ARRAY(it_kp->gyr));
+
+        for (; it_pcl->time_offset / double(1000.0) > head->offset_time; --it_pcl) {
+            double dt = it_pcl->time_offset / double(1000.0) - head->offset_time;
+            if (dt < 0.0) { break; }
+
+            V3D dtheta1 = angvel_k * dt;
+            V3D dvel1 = acc_imu_k * dt;
+            V3D dvfb = dvel1 + dtheta1.cross(dvel1) / 2.0 + (dtheta0_k.cross(dvel1) + dvel0_k.cross(dtheta1)) / 12.0;
+            V3D theta_temp = dtheta1 + dtheta0_k.cross(dtheta1) / 12.0;
+            V3D vel_imu_k1 = vel_imu_k + R_imu_k * dvfb + state.gravity * dt;
+
+            M3D R_i = R_imu_k * Exp(theta_temp, 1.0);
+            V3D T_ei = pos_imu_k + (vel_imu_k + vel_imu_k1) * dt / 2.0 - state.pos;
+
+            V3D P_i(it_pcl->x, it_pcl->y, it_pcl->z);
+            V3D P_compensate = (extR_Ri * (R_i * (lid_rot_to_imu_ * P_i + lid_offset_to_imu_) + T_ei) - exrR_extT);
+
+            it_pcl->x = static_cast<float>(P_compensate(0));
+            it_pcl->y = static_cast<float>(P_compensate(1));
+            it_pcl->z = static_cast<float>(P_compensate(2));
+
+            if (it_pcl == pcl_wait_proc_.begin()) { break; }
+        }
+        if (it_pcl == pcl_wait_proc_.begin()) { break; }
+    }
+
+    pcl_out = std::make_shared<PointCloud>(pcl_wait_proc_);
+    pcl_wait_proc_.clear();
+    imu_pose_with_integral_.clear();
+}
+
+void ImuProcess::Process(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out, const LioConfig& config)
 {
     if (!lidar_meas.pointcloud) { return; }
+
+    if (imu_need_init_ && config.init_from_prior) {
+        Quaterniond init_quat(config.init_quat[3], config.init_quat[0], config.init_quat[1], config.init_quat[2]);
+        V3D init_pos = V3D(config.init_pos[0], config.init_pos[1], config.init_pos[2]);
+        V3D init_ba = V3D(config.init_ba[0], config.init_ba[1], config.init_ba[2]);
+        V3D init_bg = V3D(config.init_bg[0], config.init_bg[1], config.init_bg[2]);
+        V3D gravity = V3D(0, 0, -G_m_s2);
+        ImuData last_imu = lidar_meas.imu.back();
+        V3D mean_acc;
+        V3D mean_gyr;
+        for (const ImuData& imu : lidar_meas.imu) {
+            mean_acc += imu.acc;
+            mean_gyr += imu.gyr;
+        }
+        mean_acc /= (double)lidar_meas.imu.size();
+        mean_gyr /= (double)lidar_meas.imu.size();
+        initFromPrior(state, init_quat.toRotationMatrix(), init_pos, init_ba, init_bg, 
+                      gravity, last_imu, lidar_meas.start_ts, mean_acc, mean_gyr);
+        pcl_out = std::make_shared<PointCloud>(*lidar_meas.pointcloud);
+        return;
+    }
 
     if (imu_need_init_) {
         if (lidar_meas.imu.empty()) { return; }
 
         IMUInit(lidar_meas, state, init_iter_num_);
         if (init_iter_num_ > max_init_count_) {
+            V3D init_ba = V3D(config.init_ba[0], config.init_ba[1], config.init_ba[2]);
+            V3D init_bg = V3D(config.init_bg[0], config.init_bg[1], config.init_bg[2]);
+            state.gravity = -(mean_acc_ - init_ba).normalized() * G_m_s2;
+            state.bias_a = init_ba;
+            state.bias_g = init_bg;
             imu_need_init_ = false;
-            logi("[IMU] Init done. Gravity: {:.4f} {:.4f} {:.4f} | norm: {:.4f}", state.gravity[0], state.gravity[1],
-                 state.gravity[2], mean_acc_.norm());
+            logi("[IMU] IMu Static Init success.");
+            logi("[IMU] Gravity: {:.4f} {:.4f} {:.4f} | norm: {:.4f}", state.gravity[0], state.gravity[1],
+                 state.gravity[2], imu_mean_acc_norm_);
             logi("[IMU] Cov acc: {:.6f} {:.6f} {:.6f} | Cov gyr: {:.6f} {:.6f} {:.6f}", cov_acc_[0], cov_acc_[1],
                  cov_acc_[2], cov_gyr_[0], cov_gyr_[1], cov_gyr_[2]);
             logi("[IMU] Bias cov acc: {:.6f} {:.6f} {:.6f} | Bias cov gyr: {:.6f} {:.6f} {:.6f}", cov_bias_acc_[0],
                  cov_bias_acc_[1], cov_bias_acc_[2], cov_bias_gyr_[0], cov_bias_gyr_[1], cov_bias_gyr_[2]);
+            logi("[IMU] imu reading: {:.6f} {:.6f} {:.6f} | {:.6f} {:.6f} {:.6f}",
+                last_imu_.acc[0], last_imu_.acc[1], last_imu_.acc[2], last_imu_.gyr[0], last_imu_.gyr[1], last_imu_.gyr[2]);
         }
         return;
     }
 
-    UndistortPointCloud(lidar_meas, state, pcl_out);
+    // orig func
+    // UndistortPointCloud(lidar_meas, state, pcl_out);
+
+    // adjust func to integrate imu and compensate the motion distortion
+    UndistortPointCloud2(lidar_meas, state, pcl_out);
+}
+
+void ImuProcess::initFromPrior(LioState& state, const M3D& rot, const V3D& pos, const V3D& ba, 
+                               const V3D& bg, const V3D& gravity, const ImuData& last_imu, 
+                               double first_lidar_time, const V3D& mean_acc, const V3D& mean_gyr)
+{
+    logi("[IMU] IMU Init from prior.");
+    imu_need_init_ = false;
+    state.rot = rot;
+    state.pos = pos;
+    state.bias_a = ba;
+    state.bias_g = bg;
+    state.gravity = gravity;
+    has_last_imu_ = true;
+    last_imu_ = last_imu;
+    first_lidar_time_ = first_lidar_time;
+    mean_acc_ = mean_acc;
+    mean_gyr_ = mean_gyr;
+    // init imu mean acc norm
+    imu_mean_acc_norm_ = mean_acc.norm();
+
+    logi("[IMU] Init done. Gravity: {:.4f} {:.4f} {:.4f} | norm: {:.4f}", state.gravity[0], state.gravity[1],
+            state.gravity[2], imu_mean_acc_norm_);
+    logi("[IMU] Cov acc: {:.6f} {:.6f} {:.6f} | Cov gyr: {:.6f} {:.6f} {:.6f}", cov_acc_[0], cov_acc_[1],
+            cov_acc_[2], cov_gyr_[0], cov_gyr_[1], cov_gyr_[2]);
+    logi("[IMU] Bias cov acc: {:.6f} {:.6f} {:.6f} | Bias cov gyr: {:.6f} {:.6f} {:.6f}", cov_bias_acc_[0],
+            cov_bias_acc_[1], cov_bias_acc_[2], cov_bias_gyr_[0], cov_bias_gyr_[1], cov_bias_gyr_[2]);
+    logi("[IMU] imu reading: {:.6f} {:.6f} {:.6f} | {:.6f} {:.6f} {:.6f}",
+        last_imu_.acc[0], last_imu_.acc[1], last_imu_.acc[2], last_imu_.gyr[0], last_imu_.gyr[1], last_imu_.gyr[2]);
+        
 }
 
 } // namespace Feyman_lio

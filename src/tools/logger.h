@@ -19,9 +19,8 @@ public:
     static void logCallback(int64_t ns, fmtlog::LogLevel level, fmt::string_view location, 
                             size_t basePos,fmt::string_view threadName, fmt::string_view msg, 
                             size_t bodyPos, size_t logFilePos);
-
-private:
     static std::string getFilePath(const std::string&);
+private:
     static std::string dataTimeNow(void);
 
     static void setNewLogFile(const std::string&);

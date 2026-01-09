@@ -43,6 +43,41 @@ struct Pose6D {
     }
 };
 
+// store imu state, for pointcloud undistortion
+struct Pose6DWithIntegral {
+    /*** the preintegrated Lidar states at the time of IMU measurements in a frame ***/
+    double offset_time; // the offset time of IMU measurement w.r.t the first lidar point
+    double acc[3];      // the preintegrated total acceleration (global frame) at the Lidar origin
+    double gyr[3];      // the unbiased angular velocity (body frame) at the Lidar origin
+    double vel[3];      // the preintegrated velocity (global frame) at the Lidar origin
+    double pos[3];      // the preintegrated position (global frame) at the Lidar origin
+    double rot[9];      // the preintegrated rotation (global frame) at the Lidar origin
+    double dtheta0[3];
+    double dvel0[3];
+
+    template <typename T>
+    static Pose6DWithIntegral set_pose6d(const double t, const Eigen::Matrix<T, 3, 1> &a, 
+                             const Eigen::Matrix<T, 3, 1> &g, const Eigen::Matrix<T, 3, 1> &drot,
+                             const Eigen::Matrix<T, 3, 1> &dvel, const Eigen::Matrix<T, 3, 1> &v,
+                             const Eigen::Matrix<T, 3, 1> &p, const Eigen::Matrix<T, 3, 3> &R)    
+    {
+        Pose6DWithIntegral rot_kp;
+        rot_kp.offset_time = t;
+        for (int i = 0; i < 3; i++)
+        {
+            rot_kp.acc[i] = a(i);
+            rot_kp.gyr[i] = g(i);
+            rot_kp.dtheta0[i] = drot(i);
+            rot_kp.dvel0[i] = dvel(i);
+            rot_kp.vel[i] = v(i);
+            rot_kp.pos[i] = p(i);
+            for (int j = 0; j < 3; j++)
+            rot_kp.rot[i * 3 + j] = R(i, j);
+        }
+        return std::move(rot_kp);
+    }
+};
+
 
 struct pointWithVar
 {

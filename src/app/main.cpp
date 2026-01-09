@@ -29,6 +29,7 @@ struct AppOptions {
     bool parse_error{false};
 };
 
+static bool ExitFlag = false;
 std::unique_ptr<SystemResourceHelper> system_resource_helper;
 void printUsage(const char* program);
 AppOptions parseArgs(int argc, char** argv);
@@ -36,10 +37,19 @@ void initializeLogger(const LioConfig& config);
 std::unique_ptr<LidarImuData> createDataSource(const AppOptions& opts, const LioConfig& config, FileData*& file_data_ptr);
 std::unique_ptr<WebServer> createWebServer(const AppOptions& opts);
 void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr, WebServer* web_server);
+void SignalHandler(int)
+{
+    ExitFlag = true;
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
+    signal(SIGINT, SignalHandler);  // Ctrl+C
+    signal(SIGTERM,SignalHandler);  // kill
+    signal(SIGQUIT,SignalHandler);  // Ctrl+/
+
+
     AppOptions opts = parseArgs(argc, argv);
     if (opts.show_help) {
         printUsage(argv[0]);
@@ -79,6 +89,8 @@ int main(int argc, char** argv)
     auto web_server = createWebServer(opts);
 
     runMainLoop(odom, *data, file_data_ptr, web_server.get());
+
+    odom.saveFullPointCloud();
 
     data->stop();
     if (web_server) {
@@ -166,12 +178,12 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
 
     const auto extR = odom.getExtrinR();
     const auto extT = odom.getExtrinT();
-    while (true) {
+    while (ExitFlag == false) {
         if (web_server && !web_server->getLioProcessState()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
-        if (!data_source.getSyncLidarImuData(sync_data)) {
+        if (!data_source.getSyncLidarImuData2(sync_data)) {
             if (file_data_ptr && file_data_ptr->finished()) {
                 if (++idle_after_finish > idle_finish_limit) {
                     logi("File playback completed, exiting main loop.");
@@ -187,9 +199,10 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
         double scan_dura = sync_data.end_ts - sync_data.start_ts;
         double imu_dura = sync_data.imu.back().ts - sync_data.imu.front().ts;
         double t1 = sync_data.imu.front().ts - sync_data.start_ts;
-        double t2 = sync_data.end_ts - sync_data.imu.back().ts;
+        // double t2 = sync_data.end_ts - sync_data.imu.back().ts;
+        double t2 = sync_data.imu.back().ts - sync_data.end_ts;
         logd("scan point num: {}, imu num: {}", sync_data.pointcloud->size(), sync_data.imu.size());
-        logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}, t2: {:.6f}", scan_dura, imu_dura, t1, t2);
+        logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}(>10ms), t2: {:.6f}(>0)", scan_dura, imu_dura, t1, t2);
 
         odom.update(sync_data);
 

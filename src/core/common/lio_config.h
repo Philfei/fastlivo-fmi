@@ -23,6 +23,13 @@ struct LioConfig {
     double zmq_gnss_fps;
     double zmq_image_fps;
 
+    // init info setting
+    bool init_from_prior;
+    std::vector<double> init_pos;
+    std::vector<double> init_quat;
+    std::vector<double> init_ba;
+    std::vector<double> init_bg;
+
     // extrin calib setting
     std::vector<double> extrinT;
     std::vector<double> extrinR;
@@ -61,6 +68,7 @@ struct LioConfig {
     std::string log_save_path;
     bool save_pcd_en;
     std::string pcd_path;
+    bool pcd_save_all_frame;
 };
 
 

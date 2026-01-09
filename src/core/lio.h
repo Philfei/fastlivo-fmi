@@ -41,6 +41,8 @@ public:
     const PointCloudPtr& getFeatsDownBody() const { return feats_down_body_; }
     ProcessingTimeStats getProcessingTimeStats() const { return processing_time_stats_; }
 
+    void saveFullPointCloud();
+
 private:
     void processImu(const SyncLidarImuData& data);
 
@@ -50,13 +52,17 @@ private:
 
     void gravityAlignment();
 
-    void transformLidar(const M3D rot, const V3D t, const PointCloudPtr &input_cloud, PointCloudPtr &trans_cloud);
+    inline void saveTrajectory();
 
-    void saveTrajectory();
+    inline void saveBias();
+
+    inline void saveCov();
 
     void clearVoxelMap();
 
     void initVoxelConfig(const LioConfig& config);
+
+    void mergePointCloud(PointCloudPtr& full_cloud, const PointCloudPtr& merge_cloud, double ts);
 
 private:
     LioConfig config_;
@@ -74,8 +80,10 @@ private:
     PointCloudPtr feats_down_body_;
     // expressed in world frame
     PointCloudPtr feats_down_world_;
+    PointCloudPtr feats_full_;
     ProcessingTimeStats processing_time_stats_;
 
+    bool imu_need_init_{true};
     bool lidar_map_inited_{false};
     bool gravity_align_en_{true};
     bool gravity_align_finished_{false};
@@ -92,6 +100,9 @@ private:
     double frame_end_ts_{0.0};
     std::string traj_save_path_;
     std::ofstream traj_ofs_;
+    std::ofstream bias_ofs_;
+    // for temp debug
+    std::ofstream cov_ofs_;
 };
 
 

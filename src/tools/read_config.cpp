@@ -287,6 +287,29 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
     ok &= RequireDouble(kv, "zmq_setting.zmq_gnss_fps", config.zmq_gnss_fps);
     ok &= RequireDouble(kv, "zmq_setting.zmq_image_fps", config.zmq_image_fps);
 
+    // init info setting
+    ok &= RequireBool(kv, "init_info.init_from_prior", config.init_from_prior);
+    ok &= RequireDoubleList(kv, "init_info.init_pos", config.init_pos);
+    if (!ok) {
+        config.init_pos = {0.0, 0.0, 0.0};
+        ok = true;
+    }
+    ok &= RequireDoubleList(kv, "init_info.init_quat", config.init_quat);
+    if (!ok) {
+        config.init_quat = {0.0, 0.0, 0.0, 1.0};
+        ok = true;
+    }
+    ok &= RequireDoubleList(kv, "init_info.init_ba", config.init_ba);
+    if (!ok) {
+        config.init_ba = {0.0, 0.0, 0.0};
+        ok = true;
+    }
+    ok &= RequireDoubleList(kv, "init_info.init_bg", config.init_bg);
+    if (!ok) {
+        config.init_bg = {0.0, 0.0, 0.0};
+        ok = true;
+    }
+
     ok &= RequireDoubleList(kv, "extrin_calib.extrinT", config.extrinT);
     ok &= RequireDoubleList(kv, "extrin_calib.extrinR", config.extrinR);
 
@@ -346,6 +369,7 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
             ok = false;
         }
     }
+    ok &= RequireBool(kv, "save.pcd_save_all_frame", config.pcd_save_all_frame);
 
     return ok;
 }
@@ -378,6 +402,14 @@ void LogConfig(const LioConfig& config) {
     logi("  zmq_gnss_fps: {}", config.zmq_gnss_fps);
     logi("  zmq_image_fps: {}", config.zmq_image_fps);
 
+    logi("init_info:");
+    logi("  init_from_prior: {}", config.init_from_prior);
+    if (config.init_from_prior) {
+        logi("  init_pos: {}", vec_to_str(config.init_pos));
+        logi("  init_quat: {}", vec_to_str(config.init_quat));
+        logi("  init_ba: {}", vec_to_str(config.init_ba));
+        logi("  init_bg: {}", vec_to_str(config.init_bg));
+    }
 
     logi("extrin_calib:");
     logi("  extrinT: {}", vec_to_str(config.extrinT));
@@ -417,6 +449,7 @@ void LogConfig(const LioConfig& config) {
     logi("  log_save_path: {}", config.log_save_path);
     logi("  pcd_save_en: {}", config.save_pcd_en);
     logi("  pcd_save_path: {}", config.pcd_path);
+    logi("  pcd_save_all_frame: {}", config.pcd_save_all_frame);
 }
 
 }  // namespace Feyman_lio

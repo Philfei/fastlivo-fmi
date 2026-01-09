@@ -1,6 +1,3 @@
-// Ported from FAST-LIVO2 voxel map implementation.
-// Adapted to rely on types defined in src/core/common and to avoid ROS/PCL dependencies.
-
 #include "voxel_map.h"
 
 #include "tools/logger.h"
@@ -10,21 +7,13 @@
 #include <chrono>
 #include <cmath>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
 namespace Feyman_lio {
 
 namespace {
 double WallTime()
 {
-#ifdef _OPENMP
-    return omp_get_wtime();
-#else
     using clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
-#endif
 }
 } // namespace
 
@@ -424,7 +413,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         ptpl_list_.clear();
 
         const double t_build_start = WallTime();
-        BuildResidualListOMP(pv_list_, ptpl_list_);
+        BuildResidualList(pv_list_, ptpl_list_);
         const double t_build_end = WallTime();
         build_residual_time += (t_build_end - t_build_start) * 1000.0;
 
@@ -497,7 +486,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
     logi("[ StateEstimation ] iter count {}, build residual time {:.4f} ms, ekf time {:.4f} ms", 
-        iterCount, build_residual_time, ekf_time);
+        iterCount+1, build_residual_time, ekf_time);
 }
 
 void VoxelMapManager::TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud)
@@ -615,7 +604,7 @@ void VoxelMapManager::UpdateVoxelMap(const pointWithVarList& input_points)
     }
 }
 
-void VoxelMapManager::BuildResidualListOMP(pointWithVarList& pv_list, PointToPlaneList& ptpl_list)
+void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list)
 {
     const double voxel_size = config_setting_.max_voxel_size_;
     const double inv_voxel_size = 1.0 / voxel_size;

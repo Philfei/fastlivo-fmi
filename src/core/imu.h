@@ -4,6 +4,7 @@
 #include "common/data_types.h"
 #include "common/lio_state.h"
 #include "common/lio_types.h"
+#include "common/lio_config.h"
 #include "core/math.hpp"
 
 #include <deque>
@@ -29,20 +30,27 @@ public:
     void setGyrBiasCov(const V3D& b_g);
     void setAccBiasCov(const V3D& b_a);
     void setImuInitFrameNum(int num);
+    // 若有准确的初始位姿和 bias，不估计重力方向可以使加计零偏估计更准确
     void disableGravityEst();
     void disableBiasEst();
     void ApplyPrior(const ImuData& last_imu, const V3D& mean_acc, const V3D& mean_gyr,
                     const V3D& acc_last, const V3D& angvel_last, double last_prop_end_time,
                     double first_lidar_time, bool imu_time_init);
+    
+    void initFromPrior(LioState& state, const M3D& rot, const V3D& pos, const V3D& ba, const V3D& bg,
+                       const V3D& gravity, const ImuData& last_imu, double first_lidar_time,
+                       const V3D& mean_acc, const V3D& mean_gyr);
 
-    void Process(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out);
+    void Process(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out, const LioConfig& config);
 
     double imuMeanAccNorm() const { return imu_mean_acc_norm_; }
-    const V3D& unbiasedGyr() const { return unbiased_gyr_; }
 
 private:
     void IMUInit(const SyncLidarImuData& meas, LioState& state, int& N);
+    // using acc = (last_acc + cur_acc) / 2, gyr = (last_gyr + cur_gyr) / 2
     void UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out);
+    void UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioState& state, PointCloudPtr& pcl_out);
+
 
 private:
     V3D cov_acc_;
@@ -50,11 +58,12 @@ private:
     V3D cov_bias_gyr_;
     V3D cov_bias_acc_;
 
+    V3D dtheta0;
+    V3D dvel0;
     V3D mean_acc_;
     V3D mean_gyr_;
     V3D angvel_last_;
     V3D acc_s_last_;
-    V3D unbiased_gyr_;
     V3D lid_offset_to_imu_;
     M3D lid_rot_to_imu_;
 
@@ -74,6 +83,7 @@ private:
 
     PointCloud pcl_wait_proc_;
     std::vector<Pose6D> imu_pose_;
+    std::vector<Pose6DWithIntegral> imu_pose_with_integral_;
     ImuData last_imu_;
     bool has_last_imu_;
 };

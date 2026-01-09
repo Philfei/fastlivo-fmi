@@ -7,21 +7,18 @@
 #include <chrono>
 #include <filesystem>
 #include <iomanip>
+#include <mutex>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+
 
 namespace Feyman_lio {
 namespace {
+std::mutex g_full_cloud_mutex;
+
 double WallTime()
 {
-#ifdef _OPENMP
-    return omp_get_wtime();
-#else
     using clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
-#endif
 }
 
 void FillExtrinsic(const std::vector<double>& ext_r, const std::vector<double>& ext_t, M3D& R, V3D& T)
@@ -56,6 +53,7 @@ Odom::Odom(const LioConfig& config) : config_(config)
     feats_undistort_ = std::make_shared<PointCloud>();
     feats_down_body_ = std::make_shared<PointCloud>();
     feats_down_world_ = std::make_shared<PointCloud>();
+    feats_full_ = std::make_shared<PointCloud>();
 
     FillExtrinsic(config.extrinR, config.extrinT, extR_, extT_);
 
@@ -65,6 +63,7 @@ Odom::Odom(const LioConfig& config) : config_(config)
     imu_proc_.setGyrBiasCov(V3D(config.b_gyr_cov, config.b_gyr_cov, config.b_gyr_cov));
     imu_proc_.setAccBiasCov(V3D(config.b_acc_cov, config.b_acc_cov, config.b_acc_cov));
     imu_proc_.setImuInitFrameNum(config.imu_init_frame);
+    imu_proc_.disableGravityEst();
 
     initVoxelConfig(config);
     voxelmap_manager_ = std::make_shared<VoxelMapManager>(voxel_config_, voxel_map_);
@@ -82,12 +81,30 @@ Odom::Odom(const LioConfig& config) : config_(config)
             logw("Failed to open trajectory file: {}", traj_save_path_);
         }
     }
+    std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
+    const std::filesystem::path bias_path(bias_save_path);
+    bias_ofs_.open(bias_save_path, std::ios::out);
+    if (!bias_ofs_.is_open())
+    {
+        logw("Failed to open bias file: {}", bias_save_path);
+    }
+    bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
+
+    std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
+    cov_ofs_.open(cov_save_path, std::ios::out);
+    if (!cov_ofs_.is_open())
+    {
+        logw("Failed to open covariance file: {}", cov_save_path);
+    }
+    cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
 }
 
 Odom::~Odom()
 {
     clearVoxelMap();
     if (traj_ofs_.is_open()) { traj_ofs_.close(); }
+    if (bias_ofs_.is_open()) { bias_ofs_.close(); }
+    if (cov_ofs_.is_open()) { cov_ofs_.close(); }
 }
 
 void Odom::update(SyncLidarImuData& data)
@@ -118,19 +135,21 @@ void Odom::update(SyncLidarImuData& data)
 
     double t0 = WallTime();
     processImu(data);
+    double t1 = WallTime();
+    logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
     if (!feats_undistort_ || feats_undistort_->empty()) {
         processing_time_stats_.total = 0.0;
         return;
     }
-    double t1 = WallTime();
 
     stateEstimationAndMapping();
     double t2 = WallTime();
     processing_time_stats_.total = t2 - t0;
-    logi("IMU process time: {:.3f} ms", (t1 - t0) * 1000);
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
+    saveBias();
+    saveCov();
 }
 
 void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud, double filter_size)
@@ -255,7 +274,7 @@ void Odom::voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointClou
 void Odom::processImu(const SyncLidarImuData& data)
 {
     feats_undistort_.reset();
-    imu_proc_.Process(data, state_, feats_undistort_);
+    imu_proc_.Process(data, state_, feats_undistort_, config_);
 
     if (!feats_undistort_ || feats_undistort_->empty()) { return; }
 
@@ -282,7 +301,6 @@ void Odom::handleLIO()
     }
 
     const double t0 = WallTime();
-    // voxelgridDownsample(feats_undistort_, feats_down_body_, filter_size_surf_min_);
     voxelgridDownsampleSingle(feats_undistort_, feats_down_body_, filter_size_surf_min_);
     voxelmap_manager_->feats_down_body_ = feats_down_body_;
 
@@ -343,8 +361,11 @@ void Odom::handleLIO()
     // if save pointcloud to pcd file
     if (config_.save_pcd_en)
     {
-        std::string pcd_path = config_.pcd_path + std::to_string(frame_end_ts_) + ".pcd";
-        PcdTool::WritePointCloudToPcd(pcd_path, *feats_down_body_, true, true);
+        if (config_.pcd_save_all_frame) {
+            std::string pcd_path = config_.pcd_path + std::to_string(frame_end_ts_) + ".pcd";
+            PcdTool::WritePointCloudToPcd(pcd_path, *feats_down_body_, true, true);
+        }
+        mergePointCloud(feats_full_, feats_down_world_, last_lio_update_time_);
     }
 }
 
@@ -367,30 +388,44 @@ void Odom::gravityAlignment()
     logi("Gravity alignment finished: {:.4f} {:.4f} {:.4f}", state_.gravity[0], state_.gravity[1], state_.gravity[2]);
 }
 
-void Odom::transformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud)
-{
-    if (!trans_cloud) { trans_cloud = std::make_shared<PointCloud>(); }
-    trans_cloud->clear();
-    if (!input_cloud) { return; }
-    trans_cloud->reserve(input_cloud->size());
-    for (const auto& p_c : *input_cloud)
-    {
-        V3D p(p_c.x, p_c.y, p_c.z);
-        p = (rot * (extR_ * p + extT_) + t);
-        Point pi = p_c;
-        pi.x = static_cast<float>(p(0));
-        pi.y = static_cast<float>(p(1));
-        pi.z = static_cast<float>(p(2));
-        trans_cloud->push_back(pi);
-    }
-}
 
 void Odom::saveTrajectory()
 {
     if (!traj_ofs_.is_open()) { return; }
-    Eigen::Quaterniond q(state_.rot);
-    traj_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " << state_.pos[0] << " " << state_.pos[1] << " "
-              << state_.pos[2] << " " << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
+    Quaterniond q(state_.rot);
+    traj_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
+              << state_.pos[0] << " " << state_.pos[1] << " " << state_.pos[2] << " " 
+              << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
+}
+
+void Odom::saveBias()
+{
+    if (!bias_ofs_.is_open()) { return; }
+    bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
+              << std::fixed << std::setprecision(16)
+              << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
+              << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
+              << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
+}
+
+void Odom::saveCov()
+{
+    if (!cov_ofs_.is_open()) { return; }
+    const auto& cov = state_.cov;
+    const V3D R_cov = cov.block<3, 3>(0, 0).diagonal();
+    const V3D t_cov = cov.block<3, 3>(3, 3).diagonal();
+    const V3D v_cov = cov.block<3 ,3>(6, 6).diagonal();
+    const V3D bg_cov = cov.block<3, 3>(9, 9).diagonal();
+    const V3D ba_cov = cov.block<3 ,3>(12, 12).diagonal();
+    const V3D g_cov = cov.block<3, 3>(15, 15).diagonal();
+    cov_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ 
+              << std::scientific << std::setprecision(4) << " "
+              << R_cov[0] << " " << R_cov[1] << " " << R_cov[2] << " "
+              << t_cov[0] << " " << t_cov[1] << " " << t_cov[2] << " "
+              << v_cov[0] << " " << v_cov[1] << " " << v_cov[2] << " "
+              << bg_cov[0] << " " << bg_cov[1] << " " << bg_cov[2] << " "
+              << ba_cov[0] << " " << ba_cov[1] << " " << ba_cov[2] << " "
+              << g_cov[0] << " " << g_cov[1] << " " << g_cov[2] << std::endl;
 }
 
 void Odom::clearVoxelMap()
@@ -414,6 +449,38 @@ void Odom::initVoxelConfig(const LioConfig& config)
     voxel_config_.map_sliding_en = config.map_sliding_en;
     voxel_config_.half_map_size = static_cast<int>(config.half_map_size);
     voxel_config_.sliding_thresh = config.sliding_thresh;
+}
+
+void Odom::saveFullPointCloud()
+{
+    if (!config_.save_pcd_en || !feats_full_) { return; }
+    printf("Saving full point cloud map...");
+    std::string pcd_path = config_.pcd_path + "full.pcd";
+    std::lock_guard<std::mutex> lock(g_full_cloud_mutex);
+    auto t0 = WallTime();
+    PointCloudPtr full_down = std::make_shared<PointCloud>();
+    size_t full_cloud_size = feats_full_->size();
+    voxelgridDownsample(feats_full_, full_down, 0.1);
+    size_t downsample_cloud_size = full_down->size();
+    auto t1 = WallTime();
+    logi("Full map voxel grid downsample, input: {}, output: {},  {:.3f} ms", full_cloud_size, downsample_cloud_size, (t1 - t0)*1000);
+    printf("Full map voxel grid downsample, input: %ld, output: %ld, time: %.3f ms\n", full_cloud_size, downsample_cloud_size, (t1 - t0)*1000);
+    PcdTool::WritePointCloudToPcd(pcd_path, *full_down, true, false);
+    auto t2 = WallTime();
+    logi("Full point cloud map saved: {} (time: {:.3f} ms)", pcd_path, (t2 - t1)*1000);
+    printf("Full point cloud map saved: %s (time: %.3f ms)\n", pcd_path.c_str(), (t2 - t1)*1000);
+}
+
+void Odom::mergePointCloud(PointCloudPtr& full_cloud, const PointCloudPtr& merge_cloud, double ts)
+{
+    if (!merge_cloud || merge_cloud->empty()) { return; }
+    // if (ts - first_lidar_time_ < 60.0) { return; }
+    PointCloudPtr merge_cloud_copy = std::make_shared<PointCloud>(*merge_cloud);
+    std::thread([full_cloud, merge_cloud_copy]() {
+        std::lock_guard<std::mutex> lock(g_full_cloud_mutex);
+        // 直接 insert，使 vector 自动扩容
+        full_cloud->insert(full_cloud->end(), merge_cloud_copy->begin(), merge_cloud_copy->end());
+    }).detach();
 }
 
 

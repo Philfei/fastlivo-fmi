@@ -1,6 +1,3 @@
-// Ported from FAST-LIVO2 voxel map implementation.
-// Adapted to use data types defined under src/core/common.
-
 #ifndef VOXEL_MAP_H_
 #define VOXEL_MAP_H_
 
@@ -71,7 +68,7 @@ public:
 
     void UpdateVoxelMap(const pointWithVarList& input_points);
 
-    void BuildResidualListOMP(pointWithVarList& pv_list, PointToPlaneList& ptpl_list);
+    void BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list);
 
     void build_single_residual(pointWithVar& pv, const VoxelOctoTree* current_octo, const int current_layer, bool& is_success, double& prob,
                                PointToPlane& single_ptpl);
