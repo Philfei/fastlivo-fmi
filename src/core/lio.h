@@ -64,6 +64,9 @@ private:
 
     void mergePointCloud(PointCloudPtr& full_cloud, const PointCloudPtr& merge_cloud, double ts);
 
+    void transformPointCloud(const PointCloudPtr& input_cloud, PointCloudPtr& output_cloud,
+                            const M3D& R, const V3D& T);
+
 private:
     LioConfig config_;
     VoxelMapConfig voxel_config_;

@@ -1,5 +1,7 @@
 #include "data/base_data.h"
 
+#include "tools/logger.h"
+
 namespace Feyman_lio {
 
 void LidarImuData::addPointCloudData(const PointCloud& points, double ts) {
@@ -13,11 +15,21 @@ void LidarImuData::addPointCloudData(const PointCloudPtr& points, double ts) {
     std::lock_guard<std::mutex> lock(data_mutex);
     pointcloud_data.emplace_back(points);
     pointcloud_ts.emplace_back(ts);
+
+    if (ts <= last_lidar_ts) {
+        logw("Lidar timestamp is not increasing: {} <= {}", ts, last_lidar_ts);
+    }
+    last_lidar_ts = ts;
 }
 
 void LidarImuData::addImuData(const ImuData& imu) {
     std::lock_guard<std::mutex> lock(data_mutex);
     imu_data.emplace_back(imu);
+
+    if (imu.ts <= last_imu_ts) {
+        logw("IMU timestamp is not increasing: {} <= {}", imu.ts, last_imu_ts);
+    }
+    last_imu_ts = imu.ts;
 }
 
 bool LidarImuData::getSyncLidarImuData(SyncLidarImuData& sync_data) {

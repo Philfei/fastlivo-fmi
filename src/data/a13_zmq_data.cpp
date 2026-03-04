@@ -35,15 +35,15 @@ A13Data::A13Data(const LioConfig& config):
     lidar_sub.connect(lidar_endpoint);
     // gnss_sub.connect(gnss_endpoint);
     
-    // 订阅指定的主题
-    imu_sub.set(zmq::sockopt::subscribe, imu_topic);
-    lidar_sub.set(zmq::sockopt::subscribe, lidar_topic);
+    // 订阅指定的主题（兼容旧版 zmq）
+    imu_sub.setsockopt(ZMQ_SUBSCRIBE, imu_topic.c_str(), imu_topic.size());
+    lidar_sub.setsockopt(ZMQ_SUBSCRIBE, lidar_topic.c_str(), lidar_topic.size());
     // gnss_sub.setsockopt(ZMQ_SUBSCRIBE, gnss_topic.c_str(), gnss_topic.size());
     
-    // 设置接收超时避免永久阻塞
+    // 设置接收超时避免永久阻塞（兼容旧版 zmq）
     int timeout_ms = 10; // 0.01秒
-    imu_sub.set(zmq::sockopt::rcvtimeo, timeout_ms);
-    lidar_sub.set(zmq::sockopt::rcvtimeo, timeout_ms);
+    imu_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
+    lidar_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
     // gnss_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
 
     logi("A13Data init, lidar_endpoint: {}, lidar_topic: {}\n imu_endpoint: {}, imu_topic: {}", 

@@ -30,7 +30,6 @@ public:
     void setGyrBiasCov(const V3D& b_g);
     void setAccBiasCov(const V3D& b_a);
     void setImuInitFrameNum(int num);
-    // 若有准确的初始位姿和 bias，不估计重力方向可以使加计零偏估计更准确
     void disableGravityEst();
     void disableBiasEst();
     void ApplyPrior(const ImuData& last_imu, const V3D& mean_acc, const V3D& mean_gyr,

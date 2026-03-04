@@ -483,5 +483,23 @@ void Odom::mergePointCloud(PointCloudPtr& full_cloud, const PointCloudPtr& merge
     }).detach();
 }
 
+void Odom::transformPointCloud(const PointCloudPtr& input_cloud, PointCloudPtr& output_cloud,
+                                const M3D& R, const V3D& T)
+{
+    if (!input_cloud || input_cloud->empty()) { 
+        output_cloud = nullptr;
+        return; 
+    }
+    output_cloud->clear();
+    for (const auto& pt : *input_cloud) {
+        V3D pt_t = R * V3D(pt.x, pt.y, pt.z) + T;
+        Point p;
+        p.x = pt_t[0];
+        p.y = pt_t[1];
+        p.z = pt_t[2];
+        p.intensity = pt.intensity;
+        output_cloud->push_back(p);
+    }
+}
 
 } // namespace Feyman_lio

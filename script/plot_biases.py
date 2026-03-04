@@ -92,18 +92,21 @@ def add_tail_mean_lines(
     times: List[float],
     series: List[List[float]],
     label_prefix: str,
-) -> None:
+) -> List[float]:
     if not times:
-        return
+        return []
     labels = ["x", "y", "z"]
     colors = ["#1f77b4", "#ff7f0e", "#2ca02c"]
     x_min = times[0]
     x_max = times[-1]
     text_transform = transforms.blended_transform_factory(ax.transAxes, ax.transData)
+
     def format_mean(value: float) -> str:
         if abs(value) < 1.0:
             return f"{value:.2g}"
         return f"{value:.2f}"
+
+    tail_means: List[float] = []
     for idx, values in enumerate(series):
         if not values:
             continue
@@ -112,6 +115,7 @@ def add_tail_mean_lines(
         if not tail:
             continue
         mean_value = sum(tail) / len(tail)
+        tail_means.append(mean_value)
         ax.plot(
             [x_min, x_max],
             [mean_value, mean_value],
@@ -131,6 +135,7 @@ def add_tail_mean_lines(
             fontsize=8,
             clip_on=False,
         )
+    return tail_means
 
 
 def main() -> None:
@@ -165,6 +170,9 @@ def main() -> None:
     fig, axes = plt.subplots(nrows=subplot_count, ncols=1, figsize=(10.0, fig_height), sharex=True)
     fig.suptitle(args.title)
     line_styles = ["-", "--"]
+    final_mean_g = []
+    final_mean_ba = []
+    final_mean_bg = []
     for idx, (path, times, bias_a, bias_g, gravity) in enumerate(series_data):
         # 转换单位
         bias_a_mg = bias_a.copy()
@@ -194,10 +202,20 @@ def main() -> None:
         plot_series(axes[1], times, bias_g_deg_h, label_prefix, line_style)
         if has_gravity and g_direct:
             plot_series(axes[2], times, g_direct, label_prefix, line_style)
-        add_tail_mean_lines(axes[0], times, bias_a_mg, label_prefix)
-        add_tail_mean_lines(axes[1], times, bias_g_deg_h, label_prefix)
+        final_mean_ba_idx = add_tail_mean_lines(axes[0], times, bias_a_mg, label_prefix)
+        final_mean_bg_idx = add_tail_mean_lines(axes[1], times, bias_g_deg_h, label_prefix)
         if has_gravity and g_direct:
-            add_tail_mean_lines(axes[2], times, g_direct, label_prefix)
+            final_mean_g_idx = add_tail_mean_lines(axes[2], times, g_direct, label_prefix)
+
+        final_mean_ba.append(final_mean_ba_idx)
+        final_mean_bg.append(final_mean_bg_idx)
+        if has_gravity and g_direct:
+            final_mean_g.append(final_mean_g_idx)
+
+    print(f"final_mean_ba(x,y,z): {final_mean_ba}")
+    print(f"final_mean_bg(x,y,z): {final_mean_bg}")
+    if has_gravity:
+        print(f"final_mean_g(x,y): {final_mean_g}")
 
     axes[0].set_title("bias_a")
     axes[1].set_title("bias_g")

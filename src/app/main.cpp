@@ -13,6 +13,7 @@
 #include <memory>
 #include <thread>
 #include <vector>
+#include <csignal>
 
 using namespace Feyman_lio;
 

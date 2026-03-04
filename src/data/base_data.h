@@ -27,6 +27,9 @@ private:
     std::deque<ImuData> imu_data;
     std::deque<double> pointcloud_ts;
     std::deque<PointCloudPtr> pointcloud_data;
+
+    double last_imu_ts = -1;
+    double last_lidar_ts = -1;
 };
 }
 

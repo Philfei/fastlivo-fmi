@@ -138,6 +138,9 @@ void ImuProcess::IMUInit(const SyncLidarImuData& meas, LioState& state, int& N)
     state.gravity = -mean_acc_ / imu_mean_acc_norm_ * G_m_s2;
     state.rot = eye3d_;
     state.bias_g = zero3d_;
+    state.bias_a = zero3d_;
+    // state.bias_g = mean_gyr_;
+    // state.bias_a = mean_acc_ + state.gravity;
     last_imu_ = meas.imu.back();
     has_last_imu_ = true;
 }
@@ -360,17 +363,10 @@ void ImuProcess::UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioSta
         }
         if (gravity_est_en_) { F_x.block<3, 3>(6, 15) = eye3d_ * dt; }
 
-        // cov_w.block<3, 3>(0, 0).diagonal() = cov_gyr_ * dt * dt;
-        // cov_w.block<3, 3>(6, 6) = cov_acc_.asDiagonal() * dt * dt;
-        // cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt * dt;
-        // cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt * dt;
-
         cov_w.block<3, 3>(0, 0).diagonal() = cov_gyr_ * dt;
-        cov_w.block<3, 3>(6, 6) = R_imu * cov_acc_.asDiagonal() * R_imu.transpose() * dt;
+        cov_w.block<3, 3>(6, 6).diagonal() = cov_acc_ * dt;
         cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt;
         cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt;
-
-        cov_w = (F_x * cov_w * F_x.transpose() + cov_w) / 2.0;
 
         state.cov = F_x * state.cov * F_x.transpose() + cov_w;
 
@@ -485,11 +481,11 @@ void ImuProcess::Process(const SyncLidarImuData& lidar_meas, LioState& state, Po
 
         IMUInit(lidar_meas, state, init_iter_num_);
         if (init_iter_num_ > max_init_count_) {
-            V3D init_ba = V3D(config.init_ba[0], config.init_ba[1], config.init_ba[2]);
-            V3D init_bg = V3D(config.init_bg[0], config.init_bg[1], config.init_bg[2]);
-            state.gravity = -(mean_acc_ - init_ba).normalized() * G_m_s2;
-            state.bias_a = init_ba;
-            state.bias_g = init_bg;
+            // V3D init_ba = V3D(config.init_ba[0], config.init_ba[1], config.init_ba[2]);
+            // V3D init_bg = V3D(config.init_bg[0], config.init_bg[1], config.init_bg[2]);
+            // state.gravity = -(mean_acc_ - init_ba).normalized() * G_m_s2;
+            // state.bias_a = init_ba;
+            // state.bias_g = init_bg;
             imu_need_init_ = false;
             logi("[IMU] IMu Static Init success.");
             logi("[IMU] Gravity: {:.4f} {:.4f} {:.4f} | norm: {:.4f}", state.gravity[0], state.gravity[1],

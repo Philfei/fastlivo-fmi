@@ -9,7 +9,7 @@ namespace Feyman_lio {
 #define G_m_s2 (9.80)
 #define DIM_STATE (18)
 #define DIM_NOISE (12)
-#define INIT_COV (0.1)
+#define INIT_COV (0.01)
 
 struct LioState {
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
