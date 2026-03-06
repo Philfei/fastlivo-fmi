@@ -20,6 +20,7 @@ public:
         double total = 0.0;
         double icp = 0.0;
         double map_update = 0.0;
+        double clear_mem = 0.0;
     };
 
     Odom() = default;

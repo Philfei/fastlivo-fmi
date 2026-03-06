@@ -344,19 +344,21 @@ void Odom::handleLIO()
         voxelmap_manager_->pv_list_[i].var = var;
     }
     voxelmap_manager_->UpdateVoxelMap(voxelmap_manager_->pv_list_);
+    const double t3 = WallTime();
 
     if (voxelmap_manager_->config_setting_.map_sliding_en) { 
         voxelmap_manager_->mapSliding(); 
     }
 
     frame_num_++;
-    const double t3 = WallTime();
+    const double t4 = WallTime();
     processing_time_stats_.icp = t2 - t1;
     processing_time_stats_.map_update = t3 - t2;
+    processing_time_stats_.clear_mem = t4 - t3;
     logi("[ LIO ] features: raw {} -> down {} -> effective {}", 
         feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_);
-    logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms", 
-        (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0);
+    logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms, clear mem time: {:.2f} ms", 
+        (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, (t4 - t3) * 1000.0);
 
     // if save pointcloud to pcd file
     if (config_.save_pcd_en)

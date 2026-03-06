@@ -42,6 +42,7 @@ TIMING_METRICS: List[MetricSpec] = [
     ("Downsample", "downsample_ms", re.compile(r"downsample time:\s*([\d.]+)\s*ms")),
     ("ICP", "icp_ms", re.compile(r"icp time:\s*([\d.]+)\s*ms")),
     ("Update map", "update_map_ms", re.compile(r"update map time:\s*([\d.]+)\s*ms")),
+    ("Clear mem", "clear_mem_ms", re.compile(r"clear mem time:\s*([\d.]+)\s*ms")),
     ("Build residual", "build_residual_ms", re.compile(r"build residual time\s*([\d.]+)\s*ms")),
     ("EKF", "ekf_ms", re.compile(r"ekf time\s*([\d.]+)\s*ms")),
     (
@@ -208,6 +209,8 @@ def build_plot(
     values_b: List[float] = []
     max_extra_a: List[float] = []
     max_extra_b: List[float] = []
+    max_values_a: List[Optional[float]] = []
+    max_values_b: List[Optional[float]] = []
     missing_a: List[bool] = []
     missing_b: List[bool] = []
 
@@ -221,6 +224,8 @@ def build_plot(
         values_b.append(0.0 if value_b is None else value_b)
         max_a_value = max_a.get(key)
         max_b_value = max_b.get(key)
+        max_values_a.append(max_a_value)
+        max_values_b.append(max_b_value)
         missing_a.append(value_a is None)
         missing_b.append(value_b is None)
         max_extra_a.append(
@@ -273,8 +278,10 @@ def build_plot(
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.legend()
 
-    annotate_bars(ax, bars_a, missing_a)
-    annotate_bars(ax, bars_b, missing_b)
+    annotate_stat_labels(ax, bars_a, missing_a)
+    annotate_stat_labels(ax, bars_b, missing_b)
+    annotate_max_labels(ax, bars_a, missing_a, max_values_a)
+    annotate_max_labels(ax, bars_b, missing_b, max_values_b)
 
 
 def build_system_usage_plot(
@@ -335,9 +342,9 @@ def build_system_usage_plot(
     ax.legend(lines, labels, loc="upper left")
 
 
-def annotate_bars(ax, bars, missing: List[bool]) -> None:
+def annotate_stat_labels(ax, bars, missing: List[bool]) -> None:
     heights = [bar.get_height() for bar in bars]
-    offset = max(heights + [1.0]) * 0.02
+    offset = max(heights + [1.0]) * 0.015
     for bar, is_missing in zip(bars, missing):
         height = bar.get_height()
         if is_missing:
@@ -351,7 +358,29 @@ def annotate_bars(ax, bars, missing: List[bool]) -> None:
             ha="center",
             va="bottom",
             fontsize=8,
-            rotation=90,
+            rotation=0,
+        )
+
+
+def annotate_max_labels(
+    ax,
+    bars,
+    missing: List[bool],
+    max_values: List[Optional[float]],
+) -> None:
+    heights = [bar.get_height() for bar in bars]
+    offset = max(heights + [1.0]) * 0.045
+    for bar, is_missing, max_value in zip(bars, missing, max_values):
+        if is_missing or max_value is None:
+            continue
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            max_value + offset,
+            f"max {max_value:.2f}",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            rotation=0,
         )
 
 
