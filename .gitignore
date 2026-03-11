@@ -9,3 +9,5 @@ reference
 script/controlpoints
 _proto_gen
 *.pyc
+.cache
+AGENTS.md

@@ -115,6 +115,7 @@ set(SRC_FILES
     src/app/main.cpp
     src/core/imu.cpp
     src/core/lio.cpp
+    src/core/voxel_octotree.cpp
     src/core/voxel_map.cpp
     src/data/a13_zmq_data.cpp
     src/data/read_data.cpp
@@ -176,9 +177,11 @@ if(BUILD_TESTS)
         src/test/test_downsample.cpp
         src/core/imu.cpp
         src/core/lio.cpp
+        src/core/voxel_octotree.cpp
         src/core/voxel_map.cpp
         src/data/read_data.cpp
         src/data/base_data.cpp
+        src/tools/pcd_tool.cpp
         src/tools/read_config.cpp
         src/tools/logger.cpp
     )
@@ -274,6 +277,7 @@ if(BUILD_TESTS)
 
     # add_executable(test_voxel_map
     #     src/test/test_voxel_map.cpp
+    #     src/core/voxel_octotree.cpp
     #     src/core/voxel_map.cpp
     #     src/tools/logger.cpp
     # )
@@ -298,6 +302,7 @@ if(BUILD_TESTS)
 
     # add_executable(test_state_estimation
     #     src/test/test_state_estimation.cpp
+    #     src/core/voxel_octotree.cpp
     #     src/core/voxel_map.cpp
     #     src/tools/logger.cpp
     # )
@@ -324,6 +329,7 @@ if(BUILD_TESTS)
     #     src/test/test_imu_state.cpp
     #     src/core/imu.cpp
     #     src/core/lio.cpp
+    #     src/core/voxel_octotree.cpp
     #     src/core/voxel_map.cpp
     #     src/tools/logger.cpp
     # )

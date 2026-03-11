@@ -1,56 +1,18 @@
 #ifndef VOXEL_MAP_H_
 #define VOXEL_MAP_H_
 
-#include "common/data_types.h"
 #include "common/lio_config.h"
 #include "common/lio_state.h"
 #include "common/lio_types.h"
 #include "common/voxel_key.h"
-#include "core/math.hpp"
+#include "voxel_octotree.h"
 
-#include <mutex>
 #include <unordered_map>
 #include <vector>
 
 namespace Feyman_lio {
 
 void calcBodyCov(V3D& pb, float range_inc, float degree_inc, M3D& cov);
-
-class VoxelOctoTree
-{
-public:
-    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
-
-    VoxelOctoTree() = default;
-    VoxelOctoTree(int max_layer, int layer, int points_size_threshold, int max_points_num, float planer_threshold);
-    ~VoxelOctoTree();
-
-    void init_plane(const pointWithVarList& points, VoxelPlane* plane);
-    void init_octo_tree();
-    void cut_octo_tree();
-    void UpdateOctoTree(const pointWithVar& pv);
-
-    VoxelOctoTree* find_correspond(V3D pw);
-    VoxelOctoTree* Insert(const pointWithVar& pv);
-
-public:
-    pointWithVarList temp_points_;
-    VoxelPlane* plane_ptr_{nullptr};
-    int layer_{0};
-    int octo_state_{0}; // 0 is end of tree, 1 is not
-    VoxelOctoTree* leaves_[8]{};
-    double voxel_center_[3]{0.0, 0.0, 0.0}; // x, y, z
-    std::vector<int> layer_init_num_;
-    float quater_length_{0.0f};
-    float planer_threshold_{0.0f};
-    int points_size_threshold_{0};
-    int update_size_threshold_{5};
-    int max_points_num_{0};
-    int max_layer_{0};
-    int new_points_{0};
-    bool init_octo_{false};
-    bool update_enable_{true};
-};
 
 class VoxelMapManager
 {
@@ -105,8 +67,6 @@ public:
     PointToPlaneList ptpl_list_;
 
     static int plane_num_;
-
-private:
 };
 using VoxelMapManagerPtr = std::shared_ptr<VoxelMapManager>;
 
