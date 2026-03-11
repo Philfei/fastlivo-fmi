@@ -141,6 +141,49 @@ struct VoxelPlane
     }
 };
 
+struct PointClusterStats
+{
+    // 平面内点云统计信息
+    EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
+    size_t point_count_{0};
+    // 点云世界坐标和
+    V3D sigma_p_{V3D::Zero()};
+    // 点云世界坐标点积和，A = sum(p_i * p_i^T)
+    M3D sigma_p_pt_{M3D::Zero()};
+    // 以下 X、Y、Z 用来计算平面参数（法向量、中心）的协方差，是累积计算量
+    // 论文 C3p-voxelmap 公式（17）X_jk，共 9 个 X，为对称矩阵, X_jk = X_kj，因此只需保存 6 个
+    M3D sigma_cov11_ppt_{M3D::Zero()};
+    M3D sigma_cov12_ppt_{M3D::Zero()};
+    M3D sigma_cov13_ppt_{M3D::Zero()};
+    M3D sigma_cov22_ppt_{M3D::Zero()};
+    M3D sigma_cov23_ppt_{M3D::Zero()};
+    M3D sigma_cov33_ppt_{M3D::Zero()};
+    // 论文 C3p-voxelmap 公式（18）Y_j，共 3 个 Y
+    M3D sigma_cov_e1_pt_{M3D::Zero()};
+    M3D sigma_cov_e2_pt_{M3D::Zero()};
+    M3D sigma_cov_e3_pt_{M3D::Zero()};
+    // 论文 C3p-voxelmap 公式（19）Z, Z = sum(cov)
+    M3D sigma_cov_{M3D::Zero()};
+
+    void reset()
+    {
+        point_count_ = 0;
+        sigma_p_.setZero();
+        sigma_p_pt_.setZero();
+        sigma_cov11_ppt_.setZero();
+        sigma_cov12_ppt_.setZero();
+        sigma_cov13_ppt_.setZero();
+        sigma_cov22_ppt_.setZero();
+        sigma_cov23_ppt_.setZero();
+        sigma_cov33_ppt_.setZero();
+        sigma_cov_e1_pt_.setZero();
+        sigma_cov_e2_pt_.setZero();
+        sigma_cov_e3_pt_.setZero();
+        sigma_cov_.setZero();
+    }
+};
+
 typedef std::vector<pointWithVar, Eigen::aligned_allocator<pointWithVar>> pointWithVarList;
 typedef std::vector<PointToPlane, Eigen::aligned_allocator<PointToPlane>> PointToPlaneList;
 typedef std::vector<VoxelPlane, Eigen::aligned_allocator<VoxelPlane>> VoxelPlaneList;

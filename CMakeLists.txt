@@ -300,6 +300,30 @@ if(BUILD_TESTS)
     #     Threads::Threads
     # )
 
+    add_executable(test_voxel_incremental_update
+        src/test/test_voxel_incremental_update.cpp
+        src/core/voxel_octotree.cpp
+        src/core/voxel_map.cpp
+        src/tools/logger.cpp
+    )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_voxel_incremental_update)
+    endif()
+    target_include_directories(test_voxel_incremental_update PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/tools
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    )
+    target_link_libraries(test_voxel_incremental_update PRIVATE
+        fmtlog_ext
+        Threads::Threads
+    )
+
     # add_executable(test_state_estimation
     #     src/test/test_state_estimation.cpp
     #     src/core/voxel_octotree.cpp

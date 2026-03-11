@@ -17,12 +17,16 @@ public:
     ~VoxelOctoTree();
 
     void init_plane(const pointWithVarList& points, VoxelPlane* plane);
+    bool updatePlaneFromStats(VoxelPlane* plane);
+    void calculatePlaneVar(VoxelPlane* plane, const M3D& eigen_vectors, const Eigen::Vector3d& evals_real, int evals_min) const;
+    void resetPlaneStats();
+    void accumulatePointToPlaneStats(const pointWithVar& pv);
+    void accumulatePointsToPlaneStats(const pointWithVarList& points);
     void init_octo_tree();
     void cut_octo_tree();
     void UpdateOctoTree(const pointWithVar& pv);
 
     VoxelOctoTree* find_correspond(V3D pw);
-    VoxelOctoTree* Insert(const pointWithVar& pv);
 
 public:
     pointWithVarList temp_points_;
@@ -41,6 +45,7 @@ public:
     int new_points_{0};
     bool init_octo_{false};
     bool update_enable_{true};
+    PointClusterStats point_cluster_stats_{};
 };
 
 } // namespace Feyman_lio

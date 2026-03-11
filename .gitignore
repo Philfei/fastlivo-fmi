@@ -11,3 +11,4 @@ _proto_gen
 *.pyc
 .cache
 AGENTS.md
+docs/superpowers/*
