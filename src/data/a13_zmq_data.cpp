@@ -7,6 +7,27 @@
 #include <algorithm>
 #include <chrono>
 
+namespace {
+
+void setSubscribeOption(zmq::socket_t& socket, const std::string& topic)
+{
+#if defined(CPPZMQ_VERSION) && CPPZMQ_VERSION >= ZMQ_MAKE_VERSION(4, 7, 0)
+    socket.set(zmq::sockopt::subscribe, topic);
+#else
+    socket.setsockopt(ZMQ_SUBSCRIBE, topic.c_str(), topic.size());
+#endif
+}
+
+void setReceiveTimeoutOption(zmq::socket_t& socket, int timeout_ms)
+{
+#if defined(CPPZMQ_VERSION) && CPPZMQ_VERSION >= ZMQ_MAKE_VERSION(4, 7, 0)
+    socket.set(zmq::sockopt::rcvtimeo, timeout_ms);
+#else
+    socket.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
+#endif
+}
+
+} // namespace
 
 namespace Feyman_lio {
 
@@ -35,15 +56,15 @@ A13Data::A13Data(const LioConfig& config):
     lidar_sub.connect(lidar_endpoint);
     // gnss_sub.connect(gnss_endpoint);
     
-    // 订阅指定的主题（兼容旧版 zmq）
-    imu_sub.setsockopt(ZMQ_SUBSCRIBE, imu_topic.c_str(), imu_topic.size());
-    lidar_sub.setsockopt(ZMQ_SUBSCRIBE, lidar_topic.c_str(), lidar_topic.size());
+    // 根据 cppzmq 版本自动选择新旧接口。
+    setSubscribeOption(imu_sub, imu_topic);
+    setSubscribeOption(lidar_sub, lidar_topic);
     // gnss_sub.setsockopt(ZMQ_SUBSCRIBE, gnss_topic.c_str(), gnss_topic.size());
     
-    // 设置接收超时避免永久阻塞（兼容旧版 zmq）
+    // 设置接收超时避免永久阻塞。
     int timeout_ms = 10; // 0.01秒
-    imu_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
-    lidar_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
+    setReceiveTimeoutOption(imu_sub, timeout_ms);
+    setReceiveTimeoutOption(lidar_sub, timeout_ms);
     // gnss_sub.setsockopt(ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
 
     logi("A13Data init, lidar_endpoint: {}, lidar_topic: {}\n imu_endpoint: {}, imu_topic: {}", 

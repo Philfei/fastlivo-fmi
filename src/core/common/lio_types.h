@@ -84,13 +84,9 @@ struct pointWithVar
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
     V3D point_b;     // point in the lidar body frame
-    V3D point_i;     // point in the imu body frame
     V3D point_w;     // point in the world frame
-    M3D var_nostate; // the var removed the state covarience
     M3D body_var;
     M3D var;
-    M3D point_crossmat;
-    V3D normal;
 
     pointWithVar() = default;
 };
@@ -100,15 +96,10 @@ struct PointToPlane
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
     V3D point_b_;
-    V3D point_w_;
     V3D normal_;
     V3D center_;
     M6D plane_var_;
     M3D body_cov_;
-    int layer_;
-    double d_;
-    double eigen_value_;
-    bool is_valid_;
     float dis_to_plane_;
 };
 
@@ -118,20 +109,12 @@ struct VoxelPlane
 
     V3D center_;
     V3D normal_;
-    V3D y_normal_;
-    V3D x_normal_;
     M3D covariance_;
     M6D plane_var_;
     float radius_ = 0;
-    float min_eigen_value_ = 1;
-    float mid_eigen_value_ = 1;
-    float max_eigen_value_ = 1;
     float d_ = 0;
     int points_size_ = 0;
     bool is_plane_ = false;
-    bool is_init_ = false;
-    int id_ = 0;
-    bool is_update_ = false;
     VoxelPlane()
     {
         plane_var_ = M6D::Zero();

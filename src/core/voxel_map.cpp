@@ -384,15 +384,11 @@ void VoxelMapManager::build_single_residual(pointWithVar& pv, const VoxelOctoTre
                 if (this_prob > prob)
                 {
                     prob = this_prob;
-                    pv.normal = plane.normal_;
                     single_ptpl.body_cov_ = pv.body_var;
                     single_ptpl.point_b_ = pv.point_b;
-                    single_ptpl.point_w_ = pv.point_w;
                     single_ptpl.plane_var_ = plane.plane_var_;
                     single_ptpl.normal_ = plane.normal_;
                     single_ptpl.center_ = plane.center_;
-                    single_ptpl.d_ = plane.d_;
-                    single_ptpl.layer_ = current_layer;
                     single_ptpl.dis_to_plane_ = plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_;
                 }
                 return;

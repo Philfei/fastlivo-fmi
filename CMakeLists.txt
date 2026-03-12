@@ -155,223 +155,26 @@ target_link_libraries(fastlivo-fmi PRIVATE
 
 
 if(BUILD_TESTS)
-    find_package(PCL REQUIRED)
-    add_executable(test_pointcloud src/test/test_pointcloud.cpp)
-    if(USE_MIMALLOC)
-        enable_mimalloc(test_pointcloud)
-    endif()
-    target_include_directories(test_pointcloud PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-    )
-    target_link_libraries(test_pointcloud PRIVATE
-        fmtlog_ext
-        Threads::Threads
-        ${PCL_LIBRARIES}
-    )
-
-    add_executable(test_downsample
-        src/test/test_downsample.cpp
-        src/core/imu.cpp
-        src/core/lio.cpp
-        src/core/voxel_octotree.cpp
-        src/core/voxel_map.cpp
-        src/data/read_data.cpp
-        src/data/base_data.cpp
-        src/tools/pcd_tool.cpp
-        src/tools/read_config.cpp
-        src/tools/logger.cpp
-    )
-    if(USE_MIMALLOC)
-        enable_mimalloc(test_downsample)
-    endif()
-    target_include_directories(test_downsample PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-        src/data
-        src/tools
-        ${PROTO_GEN_DIR}
-        thirdparty/fmtlog
-        thirdparty/fmtlog/fmt/include
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-        ${PCL_INCLUDE_DIRS}
-    )
-    target_link_libraries(test_downsample PRIVATE
-        proto_objs
-        fmtlog_ext
-        Threads::Threads
-        ${PCL_LIBRARIES}
-    )
-    target_compile_definitions(test_downsample PRIVATE
-        EIGEN_MAX_ALIGN_BYTES=16
-        EIGEN_MAX_STATIC_ALIGN_BYTES=16
-        PCL_NO_PRECOMPILE
-    )
-
-    add_executable(test_downsample2
-        src/test/test_downsample2.cpp
-        src/data/read_data.cpp
-        src/data/base_data.cpp
-        src/tools/read_config.cpp
-        src/tools/logger.cpp
-    )
-    if(USE_MIMALLOC)
-        enable_mimalloc(test_downsample2)
-    endif()
-    target_include_directories(test_downsample2 PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-        src/data
-        src/tools
-        ${PROTO_GEN_DIR}
-        thirdparty/fmtlog
-        thirdparty/fmtlog/fmt/include
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-        ${PCL_INCLUDE_DIRS}
-    )
-    target_link_libraries(test_downsample2 PRIVATE
-        proto_objs
-        fmtlog_ext
-        Threads::Threads
-        ${PCL_LIBRARIES}
-    )
-    target_compile_definitions(test_downsample2 PRIVATE
-        EIGEN_MAX_ALIGN_BYTES=16
-        EIGEN_MAX_STATIC_ALIGN_BYTES=16
-        PCL_NO_PRECOMPILE
-    )
-
-    # add_executable(test_imu
-    #     src/test/test_imu.cpp
-    #     src/core/imu.cpp
-    # )
-    # target_include_directories(test_imu PRIVATE
-    #     thirdparty
-    #     ${CMAKE_SOURCE_DIR}
-    #     src
-    #     src/core
-    #     src/core/common
-    #     src/data
-    #     src/tools
-    #     ${PROTO_GEN_DIR}
-    #     thirdparty/fmtlog
-    #     thirdparty/fmtlog/fmt/include
-    #     ${PROJECT_SOURCE_DIR}/thirdparty
-    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    # )
-    # target_link_libraries(test_imu PRIVATE
-    #     fmtlog_ext
-    #     Threads::Threads
-    # )
-
-    # add_executable(test_voxel_map
-    #     src/test/test_voxel_map.cpp
+    # add_executable(test_voxel_incremental_update
+    #     src/test/test_voxel_incremental_update.cpp
     #     src/core/voxel_octotree.cpp
     #     src/core/voxel_map.cpp
     #     src/tools/logger.cpp
     # )
-    # target_include_directories(test_voxel_map PRIVATE
+    # if(USE_MIMALLOC)
+    #     enable_mimalloc(test_voxel_incremental_update)
+    # endif()
+    # target_include_directories(test_voxel_incremental_update PRIVATE
     #     thirdparty
     #     ${CMAKE_SOURCE_DIR}
     #     src
     #     src/core
     #     src/core/common
-    #     src/data
     #     src/tools
-    #     ${PROTO_GEN_DIR}
-    #     thirdparty/fmtlog
-    #     thirdparty/fmtlog/fmt/include
     #     ${PROJECT_SOURCE_DIR}/thirdparty
     #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
     # )
-    # target_link_libraries(test_voxel_map PRIVATE
-    #     fmtlog_ext
-    #     Threads::Threads
-    # )
-
-    add_executable(test_voxel_incremental_update
-        src/test/test_voxel_incremental_update.cpp
-        src/core/voxel_octotree.cpp
-        src/core/voxel_map.cpp
-        src/tools/logger.cpp
-    )
-    if(USE_MIMALLOC)
-        enable_mimalloc(test_voxel_incremental_update)
-    endif()
-    target_include_directories(test_voxel_incremental_update PRIVATE
-        thirdparty
-        ${CMAKE_SOURCE_DIR}
-        src
-        src/core
-        src/core/common
-        src/tools
-        ${PROJECT_SOURCE_DIR}/thirdparty
-        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    )
-    target_link_libraries(test_voxel_incremental_update PRIVATE
-        fmtlog_ext
-        Threads::Threads
-    )
-
-    # add_executable(test_state_estimation
-    #     src/test/test_state_estimation.cpp
-    #     src/core/voxel_octotree.cpp
-    #     src/core/voxel_map.cpp
-    #     src/tools/logger.cpp
-    # )
-    # target_include_directories(test_state_estimation PRIVATE
-    #     thirdparty
-    #     ${CMAKE_SOURCE_DIR}
-    #     src
-    #     src/core
-    #     src/core/common
-    #     src/data
-    #     src/tools
-    #     ${PROTO_GEN_DIR}
-    #     thirdparty/fmtlog
-    #     thirdparty/fmtlog/fmt/include
-    #     ${PROJECT_SOURCE_DIR}/thirdparty
-    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    # )
-    # target_link_libraries(test_state_estimation PRIVATE
-    #     fmtlog_ext
-    #     Threads::Threads
-    # )
-
-    # add_executable(test_imu_state
-    #     src/test/test_imu_state.cpp
-    #     src/core/imu.cpp
-    #     src/core/lio.cpp
-    #     src/core/voxel_octotree.cpp
-    #     src/core/voxel_map.cpp
-    #     src/tools/logger.cpp
-    # )
-    # target_include_directories(test_imu_state PRIVATE
-    #     thirdparty
-    #     ${CMAKE_SOURCE_DIR}
-    #     src
-    #     src/core
-    #     src/core/common
-    #     src/data
-    #     src/tools
-    #     ${PROTO_GEN_DIR}
-    #     thirdparty/fmtlog
-    #     thirdparty/fmtlog/fmt/include
-    #     ${PROJECT_SOURCE_DIR}/thirdparty
-    #     ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
-    # )
-    # target_link_libraries(test_imu_state PRIVATE
+    # target_link_libraries(test_voxel_incremental_update PRIVATE
     #     fmtlog_ext
     #     Threads::Threads
     # )

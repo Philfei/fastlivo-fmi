@@ -9,10 +9,6 @@
 
 namespace Feyman_lio {
 
-namespace {
-int voxel_plane_id = 0;
-} // namespace
-
 VoxelOctoTree::VoxelOctoTree(int max_layer, int layer, int points_size_threshold, int max_points_num, float planer_threshold)
     : plane_ptr_(new VoxelPlane()),
       layer_(layer),
@@ -167,15 +163,12 @@ bool VoxelOctoTree::updatePlaneFromStats(VoxelPlane* plane)
     plane->covariance_.setZero();
     plane->center_.setZero();
     plane->normal_.setZero();
-    plane->x_normal_.setZero();
-    plane->y_normal_.setZero();
     plane->radius_ = 0.0f;
     plane->points_size_ = static_cast<int>(point_cluster_stats_.point_count_);
 
     if (plane->points_size_ == 0)
     {
         plane->is_plane_ = false;
-        plane->is_update_ = true;
         return false;
     }
 
@@ -190,15 +183,9 @@ bool VoxelOctoTree::updatePlaneFromStats(VoxelPlane* plane)
     Eigen::Matrix3d::Index evals_min, evals_max;
     evals_real.rowwise().sum().minCoeff(&evals_min);
     evals_real.rowwise().sum().maxCoeff(&evals_max);
-    const int evals_mid = 3 - static_cast<int>(evals_min) - static_cast<int>(evals_max);
     const M3D eigen_vectors = evecs.real();
 
     plane->normal_ << eigen_vectors(0, evals_min), eigen_vectors(1, evals_min), eigen_vectors(2, evals_min);
-    plane->y_normal_ << eigen_vectors(0, evals_mid), eigen_vectors(1, evals_mid), eigen_vectors(2, evals_mid);
-    plane->x_normal_ << eigen_vectors(0, evals_max), eigen_vectors(1, evals_max), eigen_vectors(2, evals_max);
-    plane->min_eigen_value_ = static_cast<float>(evals_real(evals_min));
-    plane->mid_eigen_value_ = static_cast<float>(evals_real(evals_mid));
-    plane->max_eigen_value_ = static_cast<float>(evals_real(evals_max));
     plane->radius_ = static_cast<float>(std::sqrt(std::max(0.0, evals_real(evals_max))));
     plane->d_ = static_cast<float>(-(plane->normal_(0) * plane->center_(0) + plane->normal_(1) * plane->center_(1) + plane->normal_(2) * plane->center_(2)));
 
@@ -206,25 +193,11 @@ bool VoxelOctoTree::updatePlaneFromStats(VoxelPlane* plane)
     {
         calculatePlaneVar(plane, eigen_vectors, evals_real, static_cast<int>(evals_min));
         plane->is_plane_ = true;
-        plane->is_update_ = true;
-        if (!plane->is_init_)
-        {
-            plane->id_ = voxel_plane_id;
-            voxel_plane_id++;
-            plane->is_init_ = true;
-        }
         VoxelMapManager::plane_num_++;
         return true;
     }
 
     plane->is_plane_ = false;
-    plane->is_update_ = true;
-    if (!plane->is_init_)
-    {
-        plane->id_ = voxel_plane_id;
-        voxel_plane_id++;
-        plane->is_init_ = true;
-    }
     return false;
 }
 
