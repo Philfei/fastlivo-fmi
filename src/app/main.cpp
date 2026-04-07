@@ -184,7 +184,7 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
-        if (!data_source.getSyncLidarImuData(sync_data)) {
+        if (!data_source.getSyncLidarImuData2(sync_data)) {
             if (file_data_ptr && file_data_ptr->finished()) {
                 if (++idle_after_finish > idle_finish_limit) {
                     logi("File playback completed, exiting main loop.");

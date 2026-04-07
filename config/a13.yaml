@@ -36,14 +36,26 @@ init_info:
 
 extrin_calib:
   # mid360 internal IMU, transform from lidar to imu
-  extrinT: [-0.011, -0.02329, 0.04412]
-  extrinR: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+  # extrinT: [-0.011, -0.02329, 0.04412]
+  # extrinR: [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
-  # transform from mid360 lidar to im19 in A13
+  # transform from mid360 lidar to im19 in A13 , computed from cad
   # extrinT: [0.02603, -0.001666, 0.03297]
   # extrinR: [-0.9396926,  0.0000000,  0.3420202,
   #            0.0000000,  1.0000000,  0.0000000,
   #           -0.3420202,  0.0000000,  -0.9396926 ]
+
+  # transform from mid360 lidar to im19 in A13, calibrate result
+  extrinT: [0.02603, -0.001666, 0.03297]
+  extrinR: [-0.939013, 0.000186394, 0.343881,
+             0.00561375, 0.999875, 0.0147871,
+            -0.343835, 0.0158158, -0.938897]
+
+  # transform from mid360 lidar to im19 in A13, computed from cad, add perturbation
+  # extrinT: [0.02603, -0.001666, 0.03297]
+  # extrinR: [-0.9359394, 0.0083536, 0.3520621,
+  #            0.0058667, 0.9999497, -0.0081302,
+  #           -0.3521123, -0.0055439, -0.9359413]
 
   # for simulation data
   # extrinT: [0.02603, -0.001666, 0.03297]
@@ -58,39 +70,34 @@ extrin_calib:
   #           -0.3370797,  0.0074387,  0.9414467 ]
 
 
-# camera_calib:
-#   cam_width: 1600
-#   cam_height: 1200
-#   scale: 1
-#   cam_fx: 887.054971
-#   cam_fy: 886.936268
-#   cam_cx: 776.18386
-#   cam_cy: 591.297779
-#   cam_dist: [-1.51265218e-01, 1.04707865e-01, -5.86315704e-06, -3.29546064e-05, -2.1473e-002]
-
-
 preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
   scan_line: 4
-  blind: 0.5
+  blind: 0.2
 
 imu:
-  imu_int_frame: 30
-  acc_cov: 0.5 # 0.2
-  gyr_cov: 0.3 # 0.5
-  b_acc_cov: 0.0001 # 0.1
-  b_gyr_cov: 0.0001 # 0.1
+  # imu_int_frame: 30
+  # acc_cov: 0.5 # 0.2
+  # gyr_cov: 0.3 # 0.5
+  # b_acc_cov: 0.0001 # 0.1
+  # b_gyr_cov: 0.0001 # 0.1
 
   # IM19     随机游走   零偏不稳定性
   # 陀螺：  0.3 deg/sqrt(h)  2deg/h
   # 加计： 0.05 m/s/sqrt(h) 30 ug
   # adjust according to im19
   # imu_int_frame: 30
-  # acc_cov: 1.25e-3
-  # gyr_cov: 2.615435495e-5
-  # b_acc_cov: 1.555848e-5
-  # b_gyr_cov: 7.280354443e-9
+  # acc_cov: 6.944444444e-6
+  # gyr_cov: 7.615435495e-9
+  # b_acc_cov: 1.72872e-9
+  # b_gyr_cov: 1.880354443e-11
+
+  imu_int_frame: 30
+  acc_cov: 6.944444444e-7
+  gyr_cov: 7.615435495e-8
+  b_acc_cov: 1.72872e-9
+  b_gyr_cov: 1.880354443e-11
 
   # imu_int_frame: 30
   # acc_cov: 6.944444444e-7

@@ -500,10 +500,10 @@ void ImuProcess::Process(const SyncLidarImuData& lidar_meas, LioState& state, Po
     }
 
     // orig func
-    UndistortPointCloud(lidar_meas, state, pcl_out);
+    // UndistortPointCloud(lidar_meas, state, pcl_out);
 
     // adjust func to integrate imu and compensate the motion distortion
-    // UndistortPointCloud2(lidar_meas, state, pcl_out);
+    UndistortPointCloud2(lidar_meas, state, pcl_out);
 }
 
 void ImuProcess::initFromPrior(LioState& state, const M3D& rot, const V3D& pos, const V3D& ba, 
