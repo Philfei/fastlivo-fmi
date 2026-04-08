@@ -6,6 +6,7 @@
 #include "common/voxel_key.h"
 
 #include <fstream>
+#include <deque>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -34,6 +35,10 @@ public:
     void voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointCloudPtr &trans_cloud, 
                                     double filter_size);
 
+    void voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
+                                     PointCloudPtr& state_cloud,
+                                     PointCloudPtr& merge_cloud);
+
     const LioState& getState() const { return state_; }
     const M3D& getExtrinR() const { return extR_; }
     const V3D& getExtrinT() const { return extT_; }
@@ -41,6 +46,7 @@ public:
     const PointCloudPtr& getUndistorted() const { return feats_undistort_; }
     const PointCloudPtr& getFeatsDownBody() const { return feats_down_body_; }
     ProcessingTimeStats getProcessingTimeStats() const { return processing_time_stats_; }
+    double getAdaptiveVoxelSize() const { return adaptive_voxel_state_.current_voxel_size; }
 
     void saveFullPointCloud();
 
@@ -67,6 +73,31 @@ private:
 
     void transformPointCloud(const PointCloudPtr& input_cloud, PointCloudPtr& output_cloud,
                             const M3D& R, const V3D& T);
+
+    struct AdaptiveVoxelConfig {
+        size_t window_size = 5;
+        int point_count_min = 1000;
+        int point_count_max = 4000;
+        double scene_scale_thresh = 30.0;
+        double lambda_p = 0.1;
+        double lambda_d = 0.2;
+        double setpoint_exp = 2.0;
+        double kp_min = 1e-6;
+        double kp_max = 1e-4;
+        double kd_min = 1e-9;
+        double kd_max = 1e-7;
+        double voxel_size_min = 0.02;
+        double voxel_size_max = 1.0;
+        double initial_voxel_size = 0.0;
+        double default_scan_dt = 0.1;
+    };
+
+    struct AdaptiveVoxelState {
+        bool initialized = false;
+        double current_voxel_size = 0.0;
+        double prev_error = 0.0;
+        std::deque<double> median_range_window;
+    };
 
 private:
     LioConfig config_;
@@ -97,6 +128,8 @@ private:
     double last_lio_update_time_{0.0};
     double first_lidar_time_{0.0};
     double filter_size_surf_min_{0.0};
+    AdaptiveVoxelConfig adaptive_voxel_config_;
+    AdaptiveVoxelState adaptive_voxel_state_;
 
     M3D extR_{M3D::Identity()};
     V3D extT_{V3D::Zero()};

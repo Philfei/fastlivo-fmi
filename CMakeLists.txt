@@ -155,6 +155,46 @@ target_link_libraries(fastlivo-fmi PRIVATE
 
 
 if(BUILD_TESTS)
+    add_executable(test_downsample_adaptive
+        src/test/test_downsample_adaptive.cpp
+        src/core/imu.cpp
+        src/core/lio.cpp
+        src/core/voxel_octotree.cpp
+        src/core/voxel_map.cpp
+        src/data/a13_zmq_data.cpp
+        src/data/read_data.cpp
+        src/data/base_data.cpp
+        src/tools/read_config.cpp
+        src/tools/logger.cpp
+        src/tools/pulish_result.cpp
+        src/tools/pcd_tool.cpp
+        web/web_server.cpp
+    )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_downsample_adaptive)
+    endif()
+    target_include_directories(test_downsample_adaptive PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/data
+        src/tools
+        ${PROTO_GEN_DIR}
+        thirdparty/fmtlog
+        thirdparty/fmtlog/fmt/include
+        ${ZMQ_INCLUDES}
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    )
+    target_link_libraries(test_downsample_adaptive PRIVATE
+        proto_objs
+        fmtlog_ext
+        ${ZMQ_LIBS}
+        Threads::Threads
+    )
+
     # add_executable(test_voxel_incremental_update
     #     src/test/test_voxel_incremental_update.cpp
     #     src/core/voxel_octotree.cpp

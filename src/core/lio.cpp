@@ -4,9 +4,12 @@
 #include "tools/pcd_tool.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <iomanip>
+#include <limits>
 #include <mutex>
 
 
@@ -43,11 +46,55 @@ void FillExtrinsic(const std::vector<double>& ext_r, const std::vector<double>& 
         R.setIdentity();
     }
 }
+
+double EstimateScanDuration(const PointCloud& cloud, double fallback_dt)
+{
+    if (cloud.empty())
+    {
+        return fallback_dt;
+    }
+
+    float min_offset = std::numeric_limits<float>::max();
+    float max_offset = std::numeric_limits<float>::lowest();
+    for (const Point& point : cloud)
+    {
+        min_offset = std::min(min_offset, point.time_offset);
+        max_offset = std::max(max_offset, point.time_offset);
+    }
+
+    const double dt = static_cast<double>(max_offset - min_offset);
+    return dt > 1e-4 ? dt : fallback_dt;
+}
+
+double ComputeMedianRange(const PointCloud& cloud)
+{
+    if (cloud.empty())
+    {
+        return 0.0;
+    }
+
+    std::vector<double> ranges;
+    ranges.reserve(cloud.size());
+    for (const Point& point : cloud)
+    {
+        const double x = static_cast<double>(point.x);
+        const double y = static_cast<double>(point.y);
+        const double z = static_cast<double>(point.z);
+        ranges.push_back(std::sqrt(x * x + y * y + z * z));
+    }
+
+    const size_t mid = ranges.size() / 2;
+    std::nth_element(ranges.begin(), ranges.begin() + static_cast<std::ptrdiff_t>(mid), ranges.end());
+    return ranges[mid];
+}
+
 } // namespace
 
 Odom::Odom(const LioConfig& config) : config_(config)
 {
     filter_size_surf_min_ = config.filter_size_surf;
+    adaptive_voxel_config_.initial_voxel_size = filter_size_surf_min_;
+    adaptive_voxel_state_.current_voxel_size = filter_size_surf_min_;
     traj_save_path_ = config.traj_save_path;
 
     feats_undistort_ = std::make_shared<PointCloud>();
@@ -269,6 +316,111 @@ void Odom::voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointClou
             c.time_offset = voxel.sum[4] * inv_count;
         }
     }
+}
+
+void Odom::voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
+                                       PointCloudPtr& state_cloud,
+                                       PointCloudPtr& merge_cloud)
+{
+    if (!state_cloud)
+    {
+        state_cloud = std::make_shared<PointCloud>();
+    }
+    if (!merge_cloud)
+    {
+        merge_cloud = std::make_shared<PointCloud>();
+    }
+
+    state_cloud->clear();
+    merge_cloud->clear();
+
+    if (!input_cloud || input_cloud->empty())
+    {
+        return;
+    }
+
+    if (!adaptive_voxel_state_.initialized)
+    {
+        adaptive_voxel_state_.initialized = true;
+        adaptive_voxel_state_.prev_error = 0.0;
+        adaptive_voxel_state_.median_range_window.clear();
+        adaptive_voxel_state_.current_voxel_size = adaptive_voxel_config_.initial_voxel_size;
+        if (adaptive_voxel_state_.current_voxel_size < adaptive_voxel_config_.voxel_size_min)
+        {
+            adaptive_voxel_state_.current_voxel_size = adaptive_voxel_config_.voxel_size_min;
+        }
+        if (adaptive_voxel_state_.current_voxel_size > adaptive_voxel_config_.voxel_size_max)
+        {
+            adaptive_voxel_state_.current_voxel_size = adaptive_voxel_config_.voxel_size_max;
+        }
+    }
+
+    PointCloudPtr temp_cloud = std::make_shared<PointCloud>();
+    voxelgridDownsampleSingle(input_cloud, temp_cloud, adaptive_voxel_state_.current_voxel_size);
+    if (!temp_cloud || temp_cloud->empty())
+    {
+        return;
+    }
+
+    const double median_range = ComputeMedianRange(*temp_cloud);
+    adaptive_voxel_state_.median_range_window.push_back(median_range);
+    while (adaptive_voxel_state_.median_range_window.size() > adaptive_voxel_config_.window_size)
+    {
+        adaptive_voxel_state_.median_range_window.pop_front();
+    }
+
+    double scale_indicator = 0.0;
+    for (double value : adaptive_voxel_state_.median_range_window)
+    {
+        scale_indicator += value;
+    }
+    scale_indicator /= static_cast<double>(adaptive_voxel_state_.median_range_window.size());
+
+    double desired_count = static_cast<double>(adaptive_voxel_config_.point_count_min);
+    if (adaptive_voxel_config_.point_count_max > adaptive_voxel_config_.point_count_min)
+    {
+        if (scale_indicator >= adaptive_voxel_config_.scene_scale_thresh)
+        {
+            desired_count = static_cast<double>(adaptive_voxel_config_.point_count_max);
+        }
+        else
+        {
+            const double normalized_scale = std::clamp(scale_indicator / adaptive_voxel_config_.scene_scale_thresh, 0.0, 1.0);
+            const double rho = 1.0 - std::pow(1.0 - normalized_scale, adaptive_voxel_config_.setpoint_exp);
+            desired_count = static_cast<double>(adaptive_voxel_config_.point_count_min) +
+                            static_cast<double>(adaptive_voxel_config_.point_count_max -
+                                                adaptive_voxel_config_.point_count_min) * rho;
+        }
+    }
+    const double temp_count = static_cast<double>(temp_cloud->size());
+    const double error = desired_count - temp_count;
+    const double scan_dt = EstimateScanDuration(*input_cloud, adaptive_voxel_config_.default_scan_dt);
+    const double error_rate = (error - adaptive_voxel_state_.prev_error) / scan_dt;
+
+    const double phi_t = std::clamp(scale_indicator / adaptive_voxel_config_.scene_scale_thresh, 0.0, 1.0);
+    const double error_scale = std::max(1.0, adaptive_voxel_config_.lambda_p * desired_count);
+    const double deriv_scale = std::max(1.0, adaptive_voxel_config_.lambda_d * desired_count / scan_dt);
+    const double psi_p_t = std::min(std::abs(error), error_scale) / error_scale;
+    const double psi_d_t = std::min(std::abs(error_rate), deriv_scale) / deriv_scale;
+
+    const double gamma_p_t = std::sqrt(phi_t * psi_p_t);
+    const double gamma_d_t = std::sqrt(phi_t * psi_d_t);
+    const double kp_t = adaptive_voxel_config_.kp_min +
+                        (adaptive_voxel_config_.kp_max - adaptive_voxel_config_.kp_min) * gamma_p_t;
+    const double kd_t = adaptive_voxel_config_.kd_min +
+                        (adaptive_voxel_config_.kd_max - adaptive_voxel_config_.kd_min) * gamma_d_t;
+
+    const double delta_voxel = -kp_t * error - kd_t * error_rate;
+    adaptive_voxel_state_.current_voxel_size = std::clamp(adaptive_voxel_state_.current_voxel_size + delta_voxel,
+                                                          adaptive_voxel_config_.voxel_size_min,
+                                                          adaptive_voxel_config_.voxel_size_max);
+    adaptive_voxel_state_.prev_error = error;
+
+    const double state_voxel_size = adaptive_voxel_state_.current_voxel_size;
+    const double merge_voxel_size = std::max(adaptive_voxel_config_.voxel_size_min * 0.5, state_voxel_size * 0.5);
+
+    voxelgridDownsampleSingle(input_cloud, merge_cloud, merge_voxel_size);
+    voxelgridDownsampleSingle(merge_cloud, state_cloud, state_voxel_size);
 }
 
 void Odom::processImu(const SyncLidarImuData& data)
