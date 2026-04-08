@@ -29,6 +29,15 @@ class TrajPoint:
     pos: np.ndarray  # shape (3,)
 
 
+@dataclass
+class ReportRow:
+    ts: float
+    transformed: np.ndarray  # shape (3,)
+    ctrl: np.ndarray | None = None  # shape (3,)
+    diff: np.ndarray | None = None  # shape (3,)
+    dist: float | None = None
+
+
 def parse_control_points(path: Path) -> List[np.ndarray]:
     points: List[np.ndarray] = []
     with path.open("r", encoding="utf-8") as file:
@@ -232,10 +241,16 @@ def write_transformed_points(
     points: Sequence[TrajPoint], R: np.ndarray, t: np.ndarray, path: Path
 ) -> None:
     lines: List[str] = []
-    for pt in points:
+    for pt in sorted(points, key=lambda item: item.ts):
         pos = R @ pt.pos + t
         lines.append(f"{pos[0]:.6f} {pos[1]:.6f} {pos[2]:.6f}")
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def format_optional(value: float | None, width: int = 8, precision: int = 4) -> str:
+    if value is None:
+        return " " * width
+    return f"{value:{width}.{precision}f}"
 
 
 def parse_pairs(text: str, max_ctrl: int, max_meas: int) -> List[Tuple[int, int]]:
@@ -397,7 +412,8 @@ def main() -> None:
     transformed_out = args.transformed_out
     write_transformed_points(meas, R, t, transformed_out)
 
-    report_count = len(matched) if args.limit <= 0 else min(len(matched), args.limit)
+    matched_by_meas_idx = {meas_idx: ctrl_idx for ctrl_idx, meas_idx, _ in matched}
+    report_rows: List[ReportRow] = []
 
     lines: List[str] = []
     header = (
@@ -411,19 +427,37 @@ def main() -> None:
     lines.extend([header, sep])
 
     distances: List[float] = []
-    for i, (ctrl_idx, meas_idx, _) in enumerate(matched, 1):
+    for meas_idx, pt in enumerate(meas, 1):
+        transformed = R @ pt.pos + t
+        ctrl_idx = matched_by_meas_idx.get(meas_idx)
+        if ctrl_idx is None:
+            report_rows.append(ReportRow(ts=pt.ts, transformed=transformed))
+            continue
+
         ctrl = ctrls[ctrl_idx - 1]
-        transformed = R @ meas[meas_idx - 1].pos + t
         diff = transformed - ctrl
         dist = math.sqrt(float(diff[0] ** 2 + diff[1] ** 2 + diff[2] ** 2))
         distances.append(dist)
-        if i <= report_count:
-            ts = meas[meas_idx - 1].ts
-            lines.append(
-                f"{ts:13.6f} | {ctrl[0]:8.4f} | {ctrl[1]:8.4f} | {ctrl[2]:8.4f} | "
-                f"{transformed[0]:8.4f} | {transformed[1]:8.4f} | {transformed[2]:8.4f} | "
-                f"{diff[0]:7.4f} | {diff[1]:7.4f} | {diff[2]:7.4f} | {dist:7.4f}"
-            )
+        report_rows.append(ReportRow(ts=pt.ts, transformed=transformed, ctrl=ctrl, diff=diff, dist=dist))
+
+    report_rows.sort(key=lambda row: row.ts)
+    report_count = len(report_rows) if args.limit <= 0 else min(len(report_rows), args.limit)
+
+    for row in report_rows[:report_count]:
+        ctrl = row.ctrl
+        diff = row.diff
+        transformed = row.transformed
+        lines.append(
+            f"{row.ts:13.6f} | "
+            f"{format_optional(None if ctrl is None else float(ctrl[0]))} | "
+            f"{format_optional(None if ctrl is None else float(ctrl[1]))} | "
+            f"{format_optional(None if ctrl is None else float(ctrl[2]))} | "
+            f"{transformed[0]:8.4f} | {transformed[1]:8.4f} | {transformed[2]:8.4f} | "
+            f"{format_optional(None if diff is None else float(diff[0]), width=7)} | "
+            f"{format_optional(None if diff is None else float(diff[1]), width=7)} | "
+            f"{format_optional(None if diff is None else float(diff[2]), width=7)} | "
+            f"{format_optional(row.dist, width=7)}"
+        )
 
     mean_dist, rms_dist, max_dist = compute_stats(distances)
     lines.append("")
@@ -446,8 +480,8 @@ def main() -> None:
     lines.append(f"RMS  3D distance: {rms_dist:.4f} m")
     lines.append(f"Max  3D distance: {max_dist:.4f} m")
 
-    if report_count < len(matched):
-        lines.append(f"Reported first {report_count} of {len(matched)} matched pairs.")
+    if report_count < len(report_rows):
+        lines.append(f"Reported first {report_count} of {len(report_rows)} transformed measurements.")
 
     report = "\n".join(lines) + "\n"
     if args.output:

@@ -86,7 +86,7 @@ bool LidarImuData::getSyncLidarImuData2(SyncLidarImuData& sync_data) {
 
     double start_ts = pointcloud_ts.front();
     double end_ts = start_ts + cloud->back().time_offset / 1000.0;
-    if (imu_data.back().ts < end_ts) {
+    if (imu_data.back().ts <= end_ts) {
         return false;
     }
 
