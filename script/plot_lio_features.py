@@ -9,8 +9,9 @@ Usage:
 
 import argparse
 import re
+import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib
 
@@ -18,32 +19,72 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-FEATURE_PATTERN = re.compile(
+LEGACY_INFO_PATTERN = re.compile(
     r"\[\s*LIO\s*\]\s*features:\s*raw\s*(\d+)\s*->\s*down\s*(\d+)\s*->\s*effective\s*(\d+)",
+    re.IGNORECASE,
+)
+ADAPTIVE_INFO_PATTERN = re.compile(
+    r"\[\s*LIO\s*\]\s*features:\s*raw\s*(\d+)\s*->\s*state\s*(\d+)\s*/\s*map\s*(\d+)\s*->\s*effective\s*(\d+)",
+    re.IGNORECASE,
+)
+DEBUG_PATTERN = re.compile(
+    r"\[\s*LIO\s*\]\s*Raw feature num:\s*(\d+)\s*,\s*downsampled feature num:\s*(\d+)\s*,\s*effective feature num:\s*(\d+)",
     re.IGNORECASE,
 )
 
 FEATURE_COLORS: Dict[str, str] = {
     "raw": "#1f77b4",
-    "down": "#ff7f0e",
+    "state": "#ff7f0e",
+    "map": "#9467bd",
     "effective": "#2ca02c",
 }
 LOG_COLORS: List[str] = ["#1f77b4", "#d62728"]
 
 
-def parse_features(path: Path) -> Tuple[List[int], List[int], List[int]]:
+def parse_features(path: Path) -> Tuple[List[int], List[int], List[Optional[int]], List[int]]:
     raw: List[int] = []
-    down: List[int] = []
+    state: List[int] = []
+    map_counts: List[Optional[int]] = []
     effective: List[int] = []
+    debug_raw: List[int] = []
+    debug_state: List[int] = []
+    debug_effective: List[int] = []
     with path.open("r", encoding="utf-8", errors="ignore") as handle:
         for line in handle:
-            match = FEATURE_PATTERN.search(line)
+            match = ADAPTIVE_INFO_PATTERN.search(line)
+            if match:
+                raw.append(int(match.group(1)))
+                state.append(int(match.group(2)))
+                map_counts.append(int(match.group(3)))
+                effective.append(int(match.group(4)))
+                continue
+
+            match = LEGACY_INFO_PATTERN.search(line)
+            if match:
+                raw.append(int(match.group(1)))
+                state.append(int(match.group(2)))
+                map_counts.append(None)
+                effective.append(int(match.group(3)))
+                continue
+
+            match = DEBUG_PATTERN.search(line)
             if not match:
                 continue
-            raw.append(int(match.group(1)))
-            down.append(int(match.group(2)))
-            effective.append(int(match.group(3)))
-    return raw, down, effective
+            debug_raw.append(int(match.group(1)))
+            debug_state.append(int(match.group(2)))
+            debug_effective.append(int(match.group(3)))
+
+    if raw:
+        return raw, state, map_counts, effective
+
+    if debug_raw:
+        print(
+            f"Warning: no frame-level feature summary found in {path}, falling back to debug feature logs.",
+            file=sys.stderr,
+        )
+        return debug_raw, debug_state, [None] * len(debug_raw), debug_effective
+
+    return raw, state, map_counts, effective
 
 
 def log_label(path: Path) -> str:
@@ -54,7 +95,8 @@ def plot_feature_series(
     ax: plt.Axes,
     x_values: List[int],
     raw: List[int],
-    down: List[int],
+    state: List[int],
+    map_counts: List[Optional[int]],
     effective: List[int],
     label_prefix: str,
     line_style: str,
@@ -72,11 +114,22 @@ def plot_feature_series(
     if mode in (1, 3):
         ax.plot(
             x_values,
-            down,
+            state,
             linestyle=line_style,
-            color=FEATURE_COLORS["down"] if mode == 3 else log_color,
-            label=f"{label_prefix} down",
+            color=FEATURE_COLORS["state"] if mode == 3 else log_color,
+            label=f"{label_prefix} state/down",
         )
+    if mode in (3, 4):
+        map_x = [x for x, value in zip(x_values, map_counts) if value is not None]
+        map_y = [value for value in map_counts if value is not None]
+        if map_y:
+            ax.plot(
+                map_x,
+                map_y,
+                linestyle=line_style,
+                color=FEATURE_COLORS["map"] if mode == 3 else log_color,
+                label=f"{label_prefix} map",
+            )
     if mode in (2, 3):
         ax.plot(
             x_values,
@@ -99,9 +152,9 @@ def main() -> None:
     parser.add_argument(
         "--mode",
         type=int,
-        choices=(0, 1, 2, 3),
+        choices=(0, 1, 2, 3, 4),
         default=3,
-        help="Plot mode: 0=raw, 1=down, 2=effective, 3=all.",
+        help="Plot mode: 0=raw, 1=state/down, 2=effective, 3=all, 4=map.",
     )
     parser.add_argument("--title", type=str, default="LIO feature counts", help="Plot title.")
     args = parser.parse_args()
@@ -116,21 +169,22 @@ def main() -> None:
 
     series = []
     for path in logs:
-        raw, down, effective = parse_features(path)
+        raw, state, map_counts, effective = parse_features(path)
         if not raw:
             raise SystemExit(f"No feature records found in {path}.")
-        series.append((path, raw, down, effective))
+        series.append((path, raw, state, map_counts, effective))
 
     fig, ax = plt.subplots(figsize=(10.0, 5.0))
     line_styles = ["-", "--"]
 
-    for idx, (path, raw, down, effective) in enumerate(series):
+    for idx, (path, raw, state, map_counts, effective) in enumerate(series):
         x_values = list(range(1, len(raw) + 1))
         plot_feature_series(
             ax,
             x_values,
             raw,
-            down,
+            state,
+            map_counts,
             effective,
             log_label(path),
             line_styles[idx],

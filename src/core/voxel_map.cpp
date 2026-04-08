@@ -204,18 +204,6 @@ void VoxelMapManager::TransformLidar(const M3D rot, const V3D t, const PointClou
 
 void VoxelMapManager::BuildVoxelMap()
 {
-    const float voxel_size = static_cast<float>(config_setting_.max_voxel_size_);
-    const float planer_threshold = static_cast<float>(config_setting_.planner_threshold_);
-    const int max_layer = config_setting_.max_layer_;
-    const int max_points_num = config_setting_.max_points_num_;
-    const std::vector<int> layer_init_num = config_setting_.layer_init_num_;
-
-    logi("[ voxel map setting ] Voxel size: {}", voxel_size);
-    logi("[ voxel map setting ] Planer threshold: {}", planer_threshold);
-    logi("[ voxel map setting ] Max layer: {}", max_layer);
-    logi("[ voxel map setting ] Max points num: {}", max_points_num);
-    const double inv_voxel_size = 1.0 / voxel_size;
-
     pointWithVarList input_points;
     input_points.reserve(feats_down_world_ ? feats_down_world_->size() : 0);
     for (size_t i = 0; i < feats_down_world_->size(); i++)
@@ -233,6 +221,22 @@ void VoxelMapManager::BuildVoxelMap()
         pv.var = var;
         input_points.push_back(pv);
     }
+    BuildVoxelMap(input_points);
+}
+
+void VoxelMapManager::BuildVoxelMap(const pointWithVarList& input_points)
+{
+    const float voxel_size = static_cast<float>(config_setting_.max_voxel_size_);
+    const float planer_threshold = static_cast<float>(config_setting_.planner_threshold_);
+    const int max_layer = config_setting_.max_layer_;
+    const int max_points_num = config_setting_.max_points_num_;
+    const std::vector<int> layer_init_num = config_setting_.layer_init_num_;
+
+    logi("[ voxel map setting ] Voxel size: {}", voxel_size);
+    logi("[ voxel map setting ] Planer threshold: {}", planer_threshold);
+    logi("[ voxel map setting ] Max layer: {}", max_layer);
+    logi("[ voxel map setting ] Max points num: {}", max_points_num);
+    const double inv_voxel_size = 1.0 / voxel_size;
 
     for (const auto& p_v : input_points)
     {

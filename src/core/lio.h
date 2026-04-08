@@ -44,7 +44,9 @@ public:
     const V3D& getExtrinT() const { return extT_; }
     const PointCloudPtr& getFeatsDownWorld() const { return feats_down_world_; }
     const PointCloudPtr& getUndistorted() const { return feats_undistort_; }
-    const PointCloudPtr& getFeatsDownBody() const { return feats_down_body_; }
+    const PointCloudPtr& getStateUpdateFeats() const { return state_update_feats_; }
+    const PointCloudPtr& getMapUpdateFeats() const { return map_update_feats_; }
+    const PointCloudPtr& getFeatsDownBody() const { return state_update_feats_; }
     ProcessingTimeStats getProcessingTimeStats() const { return processing_time_stats_; }
     double getAdaptiveVoxelSize() const { return adaptive_voxel_state_.current_voxel_size; }
 
@@ -76,12 +78,12 @@ private:
 
     struct AdaptiveVoxelConfig {
         size_t window_size = 5;
-        int point_count_min = 1000;
-        int point_count_max = 4000;
-        double scene_scale_thresh = 30.0;
+        int point_count_min = 1500;
+        int point_count_max = 6000;
+        double scene_scale_thresh = 20.0;
         double lambda_p = 0.1;
         double lambda_d = 0.2;
-        double setpoint_exp = 2.0;
+        double setpoint_exp = 2.5;
         double kp_min = 1e-6;
         double kp_max = 1e-4;
         double kd_min = 1e-9;
@@ -112,7 +114,8 @@ private:
 
     // expressed in lidar frame
     PointCloudPtr feats_undistort_;
-    PointCloudPtr feats_down_body_;
+    PointCloudPtr state_update_feats_;
+    PointCloudPtr map_update_feats_;
     // expressed in world frame
     PointCloudPtr feats_down_world_;
     PointCloudPtr feats_full_;

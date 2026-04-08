@@ -27,6 +27,7 @@ public:
     void TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud);
 
     void BuildVoxelMap();
+    void BuildVoxelMap(const pointWithVarList& input_points);
 
     void UpdateVoxelMap(const pointWithVarList& input_points);
 

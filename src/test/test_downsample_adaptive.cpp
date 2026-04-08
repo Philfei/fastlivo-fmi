@@ -55,10 +55,23 @@ int main()
 
     PointCloudPtr near_cloud = makeGridCloud(0.05f, 40, 40, 0.01f);
     PointCloudPtr far_cloud = makeGridCloud(0.6f, 18, 18, 0.2f);
+    PointCloudPtr aliased_cloud = std::make_shared<PointCloud>();
 
     const double initial_voxel_size = odom.getAdaptiveVoxelSize();
     if (!expect(std::abs(initial_voxel_size - config.filter_size_surf) < 1e-9,
                 "initial adaptive voxel size should equal filter_size_surf"))
+    {
+        return 1;
+    }
+
+    state_cloud = aliased_cloud;
+    merge_cloud = aliased_cloud;
+    odom.voxelgridDownsampleAdaptive(near_cloud, state_cloud, merge_cloud);
+    if (!expect(state_cloud != nullptr, "aliased state cloud should remain allocated") ||
+        !expect(merge_cloud != nullptr, "aliased merge cloud should remain allocated") ||
+        !expect(!state_cloud->empty(), "aliased state cloud should not become empty") ||
+        !expect(!merge_cloud->empty(), "aliased merge cloud should not become empty") ||
+        !expect(state_cloud != merge_cloud, "adaptive downsample should break aliased output pointers"))
     {
         return 1;
     }
@@ -68,6 +81,12 @@ int main()
         !expect(merge_cloud != nullptr, "merge cloud should be allocated") ||
         !expect(!state_cloud->empty(), "state cloud should not be empty after near cloud downsample") ||
         !expect(!merge_cloud->empty(), "merge cloud should not be empty after near cloud downsample") ||
+        !expect(odom.getStateUpdateFeats() == state_cloud,
+                "state update feats should match adaptive state output") ||
+        !expect(odom.getMapUpdateFeats() == merge_cloud,
+                "map update feats should match adaptive map output") ||
+        !expect(merge_cloud->size() > state_cloud->size(),
+                "dense near cloud should produce a denser map update cloud than state update cloud") ||
         !expect(merge_cloud->size() >= state_cloud->size(),
                 "merge cloud should be at least as dense as state cloud"))
     {
@@ -79,6 +98,10 @@ int main()
         !expect(merge_cloud != nullptr, "merge cloud should remain allocated") ||
         !expect(!state_cloud->empty(), "state cloud should not be empty after far cloud downsample") ||
         !expect(!merge_cloud->empty(), "merge cloud should not be empty after far cloud downsample") ||
+        !expect(odom.getStateUpdateFeats() == state_cloud,
+                "state update feats should keep tracking adaptive state output") ||
+        !expect(odom.getMapUpdateFeats() == merge_cloud,
+                "map update feats should keep tracking adaptive map output") ||
         !expect(merge_cloud->size() >= state_cloud->size(),
                 "merge cloud should remain at least as dense as state cloud"))
     {

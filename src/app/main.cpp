@@ -224,7 +224,7 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
         }
         if (web_server && web_server->isRunning()) {
             const auto& feats_dense = odom.getUndistorted();
-            const auto& feats_down_body = odom.getFeatsDownBody();
+            const auto& feats_down_body = odom.getStateUpdateFeats();
             const auto& state = odom.getState();
             if (feats_dense && !feats_dense->empty()) {
                 web_server->updateProcessedData(feats_dense,

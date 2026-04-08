@@ -88,6 +88,43 @@ double ComputeMedianRange(const PointCloud& cloud)
     return ranges[mid];
 }
 
+void BuildPointWithVarList(const PointCloudPtr& body_cloud,
+                           const PointCloudPtr& world_cloud,
+                           const LioState& state,
+                           const M3D& extR,
+                           const V3D& extT,
+                           double dept_err,
+                           double beam_err,
+                           pointWithVarList& output_points)
+{
+    output_points.clear();
+    if (!body_cloud || !world_cloud || body_cloud->size() != world_cloud->size())
+    {
+        return;
+    }
+
+    output_points.assign(body_cloud->size(), pointWithVar());
+    for (size_t i = 0; i < body_cloud->size(); ++i)
+    {
+        pointWithVar& pv = output_points[i];
+        pv.point_b << (*body_cloud)[i].x, (*body_cloud)[i].y, (*body_cloud)[i].z;
+        pv.point_w << (*world_cloud)[i].x, (*world_cloud)[i].y, (*world_cloud)[i].z;
+
+        V3D point_body = pv.point_b;
+        M3D body_var;
+        calcBodyCov(point_body, static_cast<float>(dept_err), static_cast<float>(beam_err), body_var);
+
+        const V3D point_imu = extR * pv.point_b + extT;
+        M3D point_crossmat;
+        point_crossmat << SKEW_SYM_MATRX(point_imu);
+
+        pv.body_var = body_var;
+        pv.var = (state.rot * extR) * body_var * (state.rot * extR).transpose() +
+                 (-point_crossmat) * state.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() +
+                 state.cov.block<3, 3>(3, 3);
+    }
+}
+
 } // namespace
 
 Odom::Odom(const LioConfig& config) : config_(config)
@@ -98,7 +135,8 @@ Odom::Odom(const LioConfig& config) : config_(config)
     traj_save_path_ = config.traj_save_path;
 
     feats_undistort_ = std::make_shared<PointCloud>();
-    feats_down_body_ = std::make_shared<PointCloud>();
+    state_update_feats_ = std::make_shared<PointCloud>();
+    map_update_feats_ = std::make_shared<PointCloud>();
     feats_down_world_ = std::make_shared<PointCloud>();
     feats_full_ = std::make_shared<PointCloud>();
 
@@ -217,7 +255,6 @@ void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& 
         const int32_t iz = (int32_t)std::floor(p.z * inv);
 
         const VOXEL_LOC loc(ix, iy, iz);
-
         auto [it, inserted] = feat_map.try_emplace(loc, Accum{p.x, p.y, p.z, 1u});
         if (!inserted) {
             it->second.sx += p.x;
@@ -268,7 +305,6 @@ void Odom::voxelgridDownsampleSingle(const PointCloudPtr& input_cloud, PointClou
         const int32_t iy = fastFloorToInt(y * inv_voxel_size);
         const int32_t iz = fastFloorToInt(z * inv_voxel_size);
 
-        // bias -> non-negative, then mask to 21 bits
         const uint64_t ux = (uint64_t)(ix + BIAS) & M21;
         const uint64_t uy = (uint64_t)(iy + BIAS) & M21;
         const uint64_t uz = (uint64_t)(iz + BIAS) & M21;
@@ -322,6 +358,13 @@ void Odom::voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
                                        PointCloudPtr& state_cloud,
                                        PointCloudPtr& merge_cloud)
 {
+    if (state_cloud && merge_cloud && state_cloud == merge_cloud)
+    {
+        // The two outputs are used at different resolutions, so they cannot share storage.
+        state_cloud = std::make_shared<PointCloud>();
+        merge_cloud = std::make_shared<PointCloud>();
+    }
+
     if (!state_cloud)
     {
         state_cloud = std::make_shared<PointCloud>();
@@ -333,6 +376,8 @@ void Odom::voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
 
     state_cloud->clear();
     merge_cloud->clear();
+    state_update_feats_ = state_cloud;
+    map_update_feats_ = merge_cloud;
 
     if (!input_cloud || input_cloud->empty())
     {
@@ -421,6 +466,8 @@ void Odom::voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
 
     voxelgridDownsampleSingle(input_cloud, merge_cloud, merge_voxel_size);
     voxelgridDownsampleSingle(merge_cloud, state_cloud, state_voxel_size);
+    state_update_feats_ = state_cloud;
+    map_update_feats_ = merge_cloud;
 }
 
 void Odom::processImu(const SyncLidarImuData& data)
@@ -453,12 +500,15 @@ void Odom::handleLIO()
     }
 
     const double t0 = WallTime();
-    voxelgridDownsampleSingle(feats_undistort_, feats_down_body_, filter_size_surf_min_);
-    voxelmap_manager_->feats_down_body_ = feats_down_body_;
+    voxelgridDownsampleAdaptive(feats_undistort_, state_update_feats_, map_update_feats_);
+    // voxelgridDownsampleSingle(feats_undistort_, state_update_feats_, filter_size_surf_min_);
+    // map_update_feats_ = state_update_feats_;
+
+    voxelmap_manager_->feats_down_body_ = state_update_feats_;
 
     const double t_down = WallTime();
 
-    const int feats_down_size = feats_down_body_->size();
+    const int feats_down_size = state_update_feats_->size();
     voxelmap_manager_->feats_down_size_ = feats_down_size;
     if (feats_down_size == 0)
     {
@@ -466,17 +516,26 @@ void Odom::handleLIO()
         return;
     }
 
-    voxelmap_manager_->TransformLidar(state_.rot, state_.pos, feats_down_body_, feats_down_world_);
+    voxelmap_manager_->TransformLidar(state_.rot, state_.pos, map_update_feats_, feats_down_world_);
     voxelmap_manager_->feats_down_world_ = feats_down_world_;
 
     if (!lidar_map_inited_)
     {
         const double t_build_start = WallTime();
+        pointWithVarList map_update_points;
+        BuildPointWithVarList(map_update_feats_, feats_down_world_, state_, extR_, extT_,
+                              voxel_config_.dept_err_, voxel_config_.beam_err_, map_update_points);
+        if (map_update_points.empty())
+        {
+            logw("[ LIO ] Map update cloud empty, skip voxel map build.");
+            return;
+        }
         lidar_map_inited_ = true;
-        voxelmap_manager_->BuildVoxelMap();
+        voxelmap_manager_->BuildVoxelMap(map_update_points);
         const double t_build_end = WallTime();
-        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}, point num: {}, time: {:.2f} ms", 
-            voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum(), feats_down_size, (t_build_end - t_build_start) * 1000.0);
+        logi("[ LIO ] Build voxel map, voxel num: {}, plane num: {}, point num: {}, time: {:.2f} ms",
+             voxelmap_manager_->getVoxelNum(), voxelmap_manager_->getPlaneNum(),
+             static_cast<int>(map_update_points.size()), (t_build_end - t_build_start) * 1000.0);
     }
 
     const double t1 = WallTime();
@@ -484,18 +543,16 @@ void Odom::handleLIO()
     state_ = voxelmap_manager_->state_;
     const double t2 = WallTime();
 
-    PointCloudPtr world_lidar(new PointCloud());
-    voxelmap_manager_->TransformLidar(state_.rot, state_.pos, feats_down_body_, world_lidar);
-    for (size_t i = 0; i < world_lidar->size(); i++)
+    voxelmap_manager_->TransformLidar(state_.rot, state_.pos, map_update_feats_, feats_down_world_);
+    pointWithVarList map_update_points;
+    BuildPointWithVarList(map_update_feats_, feats_down_world_, state_, extR_, extT_,
+                          voxel_config_.dept_err_, voxel_config_.beam_err_, map_update_points);
+    if (map_update_points.empty())
     {
-        voxelmap_manager_->pv_list_[i].point_w << (*world_lidar)[i].x, (*world_lidar)[i].y, (*world_lidar)[i].z;
-        M3D point_crossmat = voxelmap_manager_->cross_mat_list_[i];
-        M3D var = voxelmap_manager_->body_cov_list_[i];
-        var = (state_.rot * extR_) * var * (state_.rot * extR_).transpose() +
-              (-point_crossmat) * state_.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() + state_.cov.block<3, 3>(3, 3);
-        voxelmap_manager_->pv_list_[i].var = var;
+        logw("[ LIO ] Map update cloud empty, skip voxel map update.");
+        return;
     }
-    voxelmap_manager_->UpdateVoxelMap(voxelmap_manager_->pv_list_);
+    voxelmap_manager_->UpdateVoxelMap(map_update_points);
     const double t3 = WallTime();
 
     if (voxelmap_manager_->config_setting_.map_sliding_en) { 
@@ -507,8 +564,10 @@ void Odom::handleLIO()
     processing_time_stats_.icp = t2 - t1;
     processing_time_stats_.map_update = t3 - t2;
     processing_time_stats_.clear_mem = t4 - t3;
-    logi("[ LIO ] features: raw {} -> down {} -> effective {}", 
-        feats_undistort_->size(), feats_down_size, voxelmap_manager_->effct_feat_num_);
+    logi("[ LIO ] features: raw {} -> state {} / map {} -> effective {}",
+         feats_undistort_->size(), feats_down_size,
+         map_update_feats_ ? static_cast<int>(map_update_feats_->size()) : 0,
+         voxelmap_manager_->effct_feat_num_);
     logi("[ LIO ] downsample time: {:.2f} ms, icp time: {:.2f} ms, update map time: {:.2f} ms, clear mem time: {:.2f} ms", 
         (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, (t4 - t3) * 1000.0);
 
@@ -517,7 +576,7 @@ void Odom::handleLIO()
     {
         if (config_.pcd_save_all_frame) {
             std::string pcd_path = config_.pcd_path + std::to_string(frame_end_ts_) + ".pcd";
-            PcdTool::WritePointCloudToPcd(pcd_path, *feats_down_body_, true, true);
+            PcdTool::WritePointCloudToPcd(pcd_path, *map_update_feats_, true, true);
         }
         mergePointCloud(feats_full_, feats_down_world_, last_lio_update_time_);
     }
