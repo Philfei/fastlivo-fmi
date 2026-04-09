@@ -195,6 +195,60 @@ if(BUILD_TESTS)
         Threads::Threads
     )
 
+    add_executable(test_web_playback_control
+        src/test/test_web_playback_control.cpp
+        web/web_server.cpp
+    )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_web_playback_control)
+    endif()
+    target_include_directories(test_web_playback_control PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/data
+        src/tools
+        ${PROTO_GEN_DIR}
+        thirdparty/fmtlog
+        thirdparty/fmtlog/fmt/include
+        ${ZMQ_INCLUDES}
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    )
+    target_link_libraries(test_web_playback_control PRIVATE
+        proto_objs
+        fmtlog_ext
+        ${ZMQ_LIBS}
+        Threads::Threads
+    )
+
+    add_executable(test_playback_pacer
+        src/test/test_playback_pacer.cpp
+    )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_playback_pacer)
+    endif()
+    target_include_directories(test_playback_pacer PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/data
+        src/tools
+        ${PROTO_GEN_DIR}
+        thirdparty/fmtlog
+        thirdparty/fmtlog/fmt/include
+        ${ZMQ_INCLUDES}
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    )
+    target_link_libraries(test_playback_pacer PRIVATE
+        Threads::Threads
+    )
+
     # add_executable(test_voxel_incremental_update
     #     src/test/test_voxel_incremental_update.cpp
     #     src/core/voxel_octotree.cpp

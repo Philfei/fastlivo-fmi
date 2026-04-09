@@ -34,6 +34,14 @@ public:
 
     void setLioProcessState(bool should_run);
     bool getLioProcessState() const;
+    void setPlaybackControlEnabled(bool enabled);
+    bool isPlaybackControlEnabled() const;
+    void setPlaybackPaused(bool paused);
+    bool isPlaybackPaused() const;
+    bool togglePlaybackPaused();
+    bool requestPlaybackStep();
+    bool hasPlaybackStepRequest() const;
+    bool consumePlaybackStepRequest();
     void clearTrajectory();
 
     void updateGnssStatus(double timestamp, int satellites, float hrms, float vrms, float hdop, float vdop,
@@ -69,6 +77,9 @@ private:
     Feyman_lio::M3D current_orientation_;
 
     std::atomic<bool> lio_process_enabled_;
+    std::atomic<bool> playback_control_enabled_{false};
+    std::atomic<bool> playback_paused_{false};
+    std::atomic<bool> playback_step_requested_{false};
     double last_update_time_;
     std::mutex system_resource_mutex_;
     double cpu_usage_percent_ = -1.0;

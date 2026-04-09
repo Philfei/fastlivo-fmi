@@ -57,6 +57,9 @@ WebServer::WebServer(int port, const std::string& static_dir)
     current_position_ = V3D::Zero();
     trajectory_points_.reserve(10000); // Reserve space for 10k points initially
     lio_process_enabled_ = false;
+    playback_control_enabled_ = false;
+    playback_paused_ = false;
+    playback_step_requested_ = false;
     last_update_time_ = 0;
 
     // Initialize session start time
@@ -288,6 +291,49 @@ bool WebServer::handleRequest(int client_sock) {
                 response += "Connection: close\r\n\r\n";
             }
             response += json_data;
+        } else if (path == "/api/playback/pause") {
+            bool paused = togglePlaybackPaused();
+
+            std::ostringstream json;
+            json << "{\"playbackControlEnabled\":" << (isPlaybackControlEnabled() ? "true" : "false")
+                 << ",\"paused\":" << (paused ? "true" : "false")
+                 << ",\"stepPending\":" << (hasPlaybackStepRequest() ? "true" : "false") << "}";
+            std::string json_data = json.str();
+            content_type = "application/json";
+
+            response = "HTTP/1.1 200 OK\r\n";
+            response += "Content-Type: " + content_type + "\r\n";
+            response += "Access-Control-Allow-Origin: *\r\n";
+            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
+            if (use_keepalive) {
+                response += "Connection: keep-alive\r\n";
+                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
+            } else {
+                response += "Connection: close\r\n\r\n";
+            }
+            response += json_data;
+        } else if (path == "/api/playback/step") {
+            bool accepted = requestPlaybackStep();
+
+            std::ostringstream json;
+            json << "{\"playbackControlEnabled\":" << (isPlaybackControlEnabled() ? "true" : "false")
+                 << ",\"paused\":" << (isPlaybackPaused() ? "true" : "false")
+                 << ",\"stepPending\":" << (hasPlaybackStepRequest() ? "true" : "false")
+                 << ",\"accepted\":" << (accepted ? "true" : "false") << "}";
+            std::string json_data = json.str();
+            content_type = "application/json";
+
+            response = "HTTP/1.1 200 OK\r\n";
+            response += "Content-Type: " + content_type + "\r\n";
+            response += "Access-Control-Allow-Origin: *\r\n";
+            response += "Content-Length: " + std::to_string(json_data.length()) + "\r\n";
+            if (use_keepalive) {
+                response += "Connection: keep-alive\r\n";
+                response += "Keep-Alive: timeout=5, max=1000\r\n\r\n";
+            } else {
+                response += "Connection: close\r\n\r\n";
+            }
+            response += json_data;
         } else {
             // Serve static files
             std::string filepath = static_dir_ + path;
@@ -354,6 +400,66 @@ bool WebServer::getLioProcessState() const {
     return lio_process_enabled_.load();
 }
 
+void WebServer::setPlaybackControlEnabled(bool enabled) {
+    playback_control_enabled_.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        playback_paused_.store(false, std::memory_order_relaxed);
+        playback_step_requested_.store(false, std::memory_order_relaxed);
+    }
+}
+
+bool WebServer::isPlaybackControlEnabled() const {
+    return playback_control_enabled_.load(std::memory_order_relaxed);
+}
+
+void WebServer::setPlaybackPaused(bool paused) {
+    if (!isPlaybackControlEnabled()) {
+        playback_paused_.store(false, std::memory_order_relaxed);
+        playback_step_requested_.store(false, std::memory_order_relaxed);
+        return;
+    }
+
+    playback_paused_.store(paused, std::memory_order_relaxed);
+    if (!paused) {
+        playback_step_requested_.store(false, std::memory_order_relaxed);
+    }
+}
+
+bool WebServer::isPlaybackPaused() const {
+    return isPlaybackControlEnabled() && playback_paused_.load(std::memory_order_relaxed);
+}
+
+bool WebServer::togglePlaybackPaused() {
+    if (!isPlaybackControlEnabled()) {
+        return false;
+    }
+
+    const bool paused = !playback_paused_.load(std::memory_order_relaxed);
+    setPlaybackPaused(paused);
+    return paused;
+}
+
+bool WebServer::requestPlaybackStep() {
+    if (!isPlaybackControlEnabled() || !isPlaybackPaused()) {
+        return false;
+    }
+
+    playback_step_requested_.store(true, std::memory_order_relaxed);
+    return true;
+}
+
+bool WebServer::hasPlaybackStepRequest() const {
+    return isPlaybackControlEnabled() && playback_step_requested_.load(std::memory_order_relaxed);
+}
+
+bool WebServer::consumePlaybackStepRequest() {
+    if (!isPlaybackControlEnabled()) {
+        return false;
+    }
+
+    return playback_step_requested_.exchange(false, std::memory_order_relaxed);
+}
+
 void WebServer::clearTrajectory() {
     trajectory_points_.clear();
     cumulative_trajectory_distance_ = 0.0;
@@ -384,6 +490,9 @@ std::string WebServer::generateStatusJson() {
 
     json << "{";
     json << "\"lioProcessing\": " << (lio_process_enabled_.load() ? "true" : "false") << ",";
+    json << "\"playbackControlEnabled\": " << (isPlaybackControlEnabled() ? "true" : "false") << ",";
+    json << "\"paused\": " << (isPlaybackPaused() ? "true" : "false") << ",";
+    json << "\"stepPending\": " << (hasPlaybackStepRequest() ? "true" : "false") << ",";
     json << "\"frame\": " << frame_counter_ << ",";
     json << "\"lastUpdateTime\": " << last_update_time_ << ",";
     json << "\"trajectoryLength\": " << trajectory_points_.size() << ",";

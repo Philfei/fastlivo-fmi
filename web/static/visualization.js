@@ -19,6 +19,9 @@ class LidarVisualizer {
         this.frameRate = 0;
         this.needsColorUpdate = false;
         this.lastPointCloudData = null;
+        this.playbackControlEnabled = false;
+        this.playbackPaused = false;
+        this.playbackStepPending = false;
         
         // Camera following variables
         this.cameraFollowTarget = null;
@@ -240,6 +243,14 @@ class LidarVisualizer {
         // Camera following controls
         document.getElementById('cameraFollowToggle').addEventListener('click', () => {
             this.toggleCameraFollowing();
+        });
+
+        document.getElementById('playbackPauseToggle').addEventListener('click', async () => {
+            await this.togglePlaybackPause();
+        });
+
+        document.getElementById('playbackStep').addEventListener('click', async () => {
+            await this.requestPlaybackStep();
         });
         
     }
@@ -986,11 +997,45 @@ class LidarVisualizer {
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
             const data = await response.json();
+            this.updatePlaybackControlsUI(data);
             this.updateGnssStatusUI(data.gnssStatus);
             return data;
         } catch (error) {
             console.error('Error fetching system status:', error);
+            this.updatePlaybackControlsUI(null);
             this.updateGnssStatusUI(null);
+            return null;
+        }
+    }
+
+    async togglePlaybackPause() {
+        try {
+            const response = await fetch('/api/playback/pause', { method: 'POST' });
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+            this.updatePlaybackControlsUI(data);
+            return data;
+        } catch (error) {
+            console.error('Error toggling playback pause:', error);
+            return null;
+        }
+    }
+
+    async requestPlaybackStep() {
+        try {
+            const response = await fetch('/api/playback/step', { method: 'POST' });
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+            this.updatePlaybackControlsUI(data);
+            return data;
+        } catch (error) {
+            console.error('Error requesting playback step:', error);
             return null;
         }
     }
@@ -1176,6 +1221,38 @@ class LidarVisualizer {
             document.getElementById('gnssRms').textContent = '-';
             document.getElementById('gnssDop').textContent = '-';
         }
+    }
+
+    updatePlaybackControlsUI(data) {
+        const pauseButton = document.getElementById('playbackPauseToggle');
+        const stepButton = document.getElementById('playbackStep');
+        const playbackState = document.getElementById('playbackState');
+
+        if (!data || !data.playbackControlEnabled) {
+            this.playbackControlEnabled = false;
+            this.playbackPaused = false;
+            this.playbackStepPending = false;
+            pauseButton.textContent = 'Pause';
+            pauseButton.disabled = true;
+            stepButton.disabled = true;
+            playbackState.textContent = 'Unavailable';
+            return;
+        }
+
+        this.playbackControlEnabled = true;
+        this.playbackPaused = Boolean(data.paused);
+        this.playbackStepPending = Boolean(data.stepPending);
+
+        pauseButton.disabled = false;
+        pauseButton.textContent = this.playbackPaused ? 'Resume' : 'Pause';
+        stepButton.disabled = !this.playbackPaused;
+
+        if (this.playbackPaused) {
+            playbackState.textContent = this.playbackStepPending ? 'Paused (step queued)' : 'Paused';
+            return;
+        }
+
+        playbackState.textContent = 'Running';
     }
     
     startStatusUpdates() {

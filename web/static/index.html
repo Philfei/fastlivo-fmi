@@ -125,6 +125,12 @@
             background: #45a049;
         }
 
+        button:disabled {
+            background: #5f6b74;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
         .status {
             display: inline-block;
             width: 12px;
@@ -390,6 +396,16 @@
             <div class="control-group">
                 <button id="cameraFollowToggle">Disable Following</button>
                 <button id="reset">Reset View</button>
+            </div>
+
+            <div class="control-group">
+                <button id="playbackPauseToggle" disabled>Pause</button>
+                <button id="playbackStep" disabled>Step</button>
+            </div>
+
+            <div class="info-row">
+                <span class="info-label">Playback:</span>
+                <span class="info-value" id="playbackState">-</span>
             </div>
 
             <div class="control-group">

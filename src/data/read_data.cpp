@@ -214,12 +214,14 @@ void FileData::start() {
         return;
     }
     finished_.store(false, std::memory_order_relaxed);
+    playback_paused_.store(false, std::memory_order_relaxed);
     worker_ = std::thread(&FileData::playbackLoop, this);
 }
 
 void FileData::stop() {
     bool expected = true;
     running_.compare_exchange_strong(expected, false);
+    playback_pause_cv_.notify_all();
     if (worker_.joinable()) {
         worker_.join();
     }
@@ -228,6 +230,13 @@ void FileData::stop() {
 
 bool FileData::finished() const {
     return finished_.load(std::memory_order_relaxed);
+}
+
+void FileData::setPlaybackPaused(bool paused) {
+    playback_paused_.store(paused, std::memory_order_relaxed);
+    if (!paused) {
+        playback_pause_cv_.notify_all();
+    }
 }
 
 void FileData::handleImuPayload(const std::string& payload) {
@@ -305,18 +314,24 @@ void FileData::playbackLoop() {
     }
 
     const double first_ts = queue.top().timestamp;
-    const auto start_wall = std::chrono::steady_clock::now();
+    PlaybackPacer pacer(rate_multiplier_);
+    if (real_time_) {
+        pacer.start(first_ts, PlaybackPacer::Clock::now());
+    }
     size_t processed = 0;
 
     while (running_.load(std::memory_order_relaxed) && !queue.empty()) {
+        waitWhilePaused(real_time_ ? &pacer : nullptr);
+        if (!running_.load(std::memory_order_relaxed)) {
+            break;
+        }
+
         Message msg = std::move(queue.top());
         queue.pop();
 
         if (real_time_ && msg.timestamp > first_ts) {
-            const double elapsed_data = msg.timestamp - first_ts;
-            const auto target_time =
-                start_wall + std::chrono::duration<double>(elapsed_data / rate_multiplier_);
-            const auto now = std::chrono::steady_clock::now();
+            const auto target_time = pacer.targetTime(msg.timestamp);
+            const auto now = PlaybackPacer::Clock::now();
             if (target_time > now) {
                 std::this_thread::sleep_for(target_time - now);
             }
@@ -347,6 +362,30 @@ void FileData::playbackLoop() {
     finished_.store(true, std::memory_order_relaxed);
     running_.store(false, std::memory_order_relaxed);
     logi("FileData playback finished. Messages processed: {}", processed);
+}
+
+void FileData::waitWhilePaused(PlaybackPacer* pacer) {
+    if (!playback_paused_.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    std::unique_lock<std::mutex> lock(playback_pause_mutex_);
+    if (!playback_paused_.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    if (pacer) {
+        pacer->pause(PlaybackPacer::Clock::now());
+    }
+
+    playback_pause_cv_.wait(lock, [this]() {
+        return !running_.load(std::memory_order_relaxed) ||
+               !playback_paused_.load(std::memory_order_relaxed);
+    });
+
+    if (pacer && running_.load(std::memory_order_relaxed)) {
+        pacer->resume(PlaybackPacer::Clock::now());
+    }
 }
 
 }  // namespace Feyman_lio

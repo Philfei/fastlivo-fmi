@@ -2,11 +2,14 @@
 #define READ_DATA_H_
 
 #include "data/base_data.h"
+#include "data/playback_pacer.h"
 #include "core/common/lio_config.h"
 
 #include <atomic>
 #include <array>
+#include <condition_variable>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,6 +29,7 @@ public:
     void stop() override;
 
     bool finished() const;
+    void setPlaybackPaused(bool paused);
 
 private:
     enum class SensorType { Gnss, Imu, Lidar, Camera };
@@ -54,6 +58,7 @@ private:
     static double timestampFromPayload(SensorType type, const std::string& payload);
     void handleImuPayload(const std::string& payload);
     void handleLidarPayload(const std::string& payload);
+    void waitWhilePaused(PlaybackPacer* pacer);
 
 private:
     std::string data_dir_;
@@ -65,6 +70,9 @@ private:
     StreamArray streams_;
     std::atomic<bool> running_{false};
     std::atomic<bool> finished_{false};
+    std::atomic<bool> playback_paused_{false};
+    std::mutex playback_pause_mutex_;
+    std::condition_variable playback_pause_cv_;
     std::thread worker_;
 };
 

@@ -176,11 +176,29 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
     size_t used_bytes = 0, total_bytes = 0;
     double max_cpu_usage = 0.0;
     size_t max_memory_used = 0;
+    const bool playback_control_enabled = (web_server != nullptr && file_data_ptr != nullptr);
+    bool stepping_playback = false;
 
     const auto extR = odom.getExtrinR();
     const auto extT = odom.getExtrinT();
+    if (web_server) {
+        web_server->setPlaybackControlEnabled(playback_control_enabled);
+    }
     while (ExitFlag == false) {
         if (web_server && !web_server->getLioProcessState()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+        if (playback_control_enabled && !stepping_playback && web_server->consumePlaybackStepRequest()) {
+            stepping_playback = true;
+        }
+
+        const bool paused_for_playback =
+            playback_control_enabled && web_server->isPlaybackPaused() && !stepping_playback;
+        if (file_data_ptr) {
+            file_data_ptr->setPlaybackPaused(paused_for_playback);
+        }
+        if (paused_for_playback) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
@@ -206,6 +224,10 @@ void runMainLoop(Odom& odom, LidarImuData& data_source, FileData* file_data_ptr,
         logd("scan_dura: {:.6f}, imu_dura: {:.6f}, t1: {:.6f}(>10ms), t2: {:.6f}(>0)", scan_dura, imu_dura, t1, t2);
 
         odom.update(sync_data);
+        if (stepping_playback) {
+            stepping_playback = false;
+            file_data_ptr->setPlaybackPaused(true);
+        }
 
         if (lidar_frame_count % 10 == 0) {
             cpu_usage = system_resource_helper->getCpuUsage();
