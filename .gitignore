@@ -12,3 +12,12 @@ _proto_gen
 .cache
 AGENTS.md
 docs/superpowers/*
+.omx/
+__pycache__
+.gitnexus
+.claude
+.gitnexusignore
+CLAUDE.md
+.codex
+tests
+docs

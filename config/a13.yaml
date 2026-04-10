@@ -74,7 +74,7 @@ preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
   scan_line: 4
-  blind: 0.2
+  blind: 1.0
 
 imu:
   # imu_int_frame: 30
