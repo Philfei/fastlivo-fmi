@@ -674,6 +674,7 @@ void Odom::saveFullPointCloud()
     PointCloudPtr full_down = std::make_shared<PointCloud>();
     size_t full_cloud_size = feats_full_->size();
     voxelgridDownsample(feats_full_, full_down, 0.1);
+    // full_down = feats_full_;
     size_t downsample_cloud_size = full_down->size();
     auto t1 = WallTime();
     logi("Full map voxel grid downsample, input: {}, output: {},  {:.3f} ms", full_cloud_size, downsample_cloud_size, (t1 - t0)*1000);

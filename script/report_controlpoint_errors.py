@@ -57,7 +57,7 @@ def parse_points_file(path: Path) -> List[np.ndarray]:
             except ValueError:
                 print(f"Skipping line {line_no} in {path}: invalid float values.")
                 continue
-            points.append(np.array([x, y, z], dtype=float))
+            points.append(np.array([y, x, z], dtype=float))
     return points
 
 
