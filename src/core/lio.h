@@ -78,7 +78,7 @@ private:
 
     struct AdaptiveVoxelConfig {
         size_t window_size = 5;
-        int point_count_min = 1500;
+        int point_count_min = 2000;
         int point_count_max = 6000;
         double scene_scale_thresh = 20.0;
         double lambda_p = 0.1;

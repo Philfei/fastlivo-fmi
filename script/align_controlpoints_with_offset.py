@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
 """
-Apply the base extrinsic transform to a TUM trajectory, swap XY, align to control points,
-and report coordinate differences.
+Transform trajectory positions with a body-frame offset pb = pi + R * v, swap XY,
+align to control points, and report coordinate differences.
 """
 
 from __future__ import annotations
@@ -59,7 +59,6 @@ def parse_control_points(path: Path) -> List[np.ndarray]:
 
 
 def quat_to_rot(qx: float, qy: float, qz: float, qw: float) -> np.ndarray:
-    """Convert quaternion to rotation matrix."""
     norm = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
     if norm == 0.0:
         return np.eye(3)
@@ -121,30 +120,27 @@ def parse_tum_poses(path: Path) -> List[Pose]:
     return poses
 
 
-def compute_base_extrinsic(gnss_extrinsic: np.ndarray, gnss_height: float, yaw_deg: float) -> np.ndarray:
-    yaw = math.radians(yaw_deg)
-    rot_la = np.array(
-        [
-            [math.cos(yaw), 0.0, math.sin(yaw)],
-            [0.0, 1.0, 0.0],
-            [-math.sin(yaw), 0.0, math.cos(yaw)],
-        ],
-        dtype=float,
-    )
-    return gnss_extrinsic + rot_la @ np.array([0.0, 0.0, -gnss_height], dtype=float)
+def parse_vector(text: str, label: str) -> np.ndarray:
+    parts = [p for p in text.replace(",", " ").split() if p]
+    if len(parts) != 3:
+        raise SystemExit(f"Expected 3 values for {label}.")
+    try:
+        values = [float(p) for p in parts]
+    except ValueError as exc:
+        raise SystemExit(f"Invalid {label} values.") from exc
+    return np.array(values, dtype=float)
 
 
-def apply_base_transform(poses: Sequence[Pose], base_extrinsic: np.ndarray) -> List[TrajPoint]:
+def apply_offset_transform(poses: Sequence[Pose], offset: np.ndarray) -> List[TrajPoint]:
     output: List[TrajPoint] = []
     for pose in poses:
-        base_pos = pose.pos + pose.rot @ base_extrinsic
+        base_pos = pose.pos + pose.rot @ offset
         swapped = np.array([base_pos[1], base_pos[0], base_pos[2]], dtype=float)
         output.append(TrajPoint(ts=pose.ts, pos=swapped))
     return output
 
 
 def kabsch(A: np.ndarray, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute R,t such that R*A + t ~= B (A,B: Nx3)."""
     if A.shape[0] < 3:
         raise SystemExit("At least 3 points are required to compute a rigid transform.")
     centroid_A = A.mean(axis=0)
@@ -189,7 +185,6 @@ def refine_transform(
     max_iter: int,
     tol: float,
 ) -> Tuple[np.ndarray, np.ndarray, int, float]:
-    """Iteratively refine R,t using Gauss-Newton on point-to-point residuals."""
     R = R_init.copy()
     t = t_init.copy()
     last_cost = float("inf")
@@ -224,17 +219,6 @@ def compute_stats(distances: Sequence[float]) -> Tuple[float, float, float]:
     rms = math.sqrt(sum(d * d for d in distances) / len(distances))
     max_dist = float(max(distances))
     return mean, rms, max_dist
-
-
-def parse_vector(text: str) -> np.ndarray:
-    parts = [p for p in text.replace(",", " ").split() if p]
-    if len(parts) != 3:
-        raise SystemExit("Expected 3 values for gnss extrinsic.")
-    try:
-        values = [float(p) for p in parts]
-    except ValueError as exc:
-        raise SystemExit("Invalid gnss extrinsic values.") from exc
-    return np.array(values, dtype=float)
 
 
 def write_transformed_points(
@@ -307,7 +291,7 @@ def match_pairs_by_distance(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Align TUM trajectory (after base transform + XY swap) to control points."
+        description="Align TUM trajectory to control points after applying pb = pi + R * v and XY swap."
     )
     parser.add_argument(
         "--controls",
@@ -322,22 +306,10 @@ def main() -> None:
         help="TUM trajectory file (default: build/logs/traj_251127_2_static.txt)",
     )
     parser.add_argument(
-        "--gnss-extrinsic",
+        "--offset",
         type=str,
-        default="0.02267,-0.02329,0.09036",
-        help="GNSS extrinsic (default: 0.02267,-0.02329,0.09036)",
-    )
-    parser.add_argument(
-        "--gnss-height",
-        type=float,
-        default=0.27953,
-        help="GNSS height in meters (default: 0.27953)",
-    )
-    parser.add_argument(
-        "--yaw-deg",
-        type=float,
-        default=20.0,
-        help="Yaw in degrees for base extrinsic (default: 20.0)",
+        default="0.0,0.0,0.0",
+        help="Body-frame offset vector v in pb = pi + R * v (default: 0.0,0.0,0.0)",
     )
     parser.add_argument(
         "--limit",
@@ -355,7 +327,7 @@ def main() -> None:
         "--match-threshold",
         type=float,
         default=0.6,
-        help="Distance threshold for matching transformed measurements to controls (default: 1.0).",
+        help="Distance threshold for matching transformed measurements to controls (default: 0.6).",
     )
     parser.add_argument(
         "--max-iter",
@@ -388,13 +360,10 @@ def main() -> None:
     if not ctrls or not poses:
         raise SystemExit("No valid points loaded from one of the files.")
 
-    base_extrinsic = compute_base_extrinsic(parse_vector(args.gnss_extrinsic), args.gnss_height, args.yaw_deg)
-    meas = apply_base_transform(poses, base_extrinsic)
+    offset = parse_vector(args.offset, "offset")
+    meas = apply_offset_transform(poses, offset)
 
     pairs = parse_pairs(args.pairs, len(ctrls), len(meas))
-    if len(pairs) < 3:
-        raise SystemExit("Please provide at least 3 matched pairs with --pairs.")
-
     A_seed = np.stack([meas[meas_idx - 1].pos for _, meas_idx in pairs], axis=0)
     B_seed = np.stack([ctrls[ctrl_idx - 1] for ctrl_idx, _ in pairs], axis=0)
     R_seed, t_seed = kabsch(A_seed, B_seed)
@@ -461,8 +430,8 @@ def main() -> None:
 
     mean_dist, rms_dist, max_dist = compute_stats(distances)
     lines.append("")
-    lines.append("Base extrinsic:")
-    lines.append(f"{base_extrinsic}")
+    lines.append("Offset vector:")
+    lines.append(f"{offset}")
     lines.append("")
     lines.append(f"Initial pairs: {len(pairs)}")
     lines.append(f"Matched pairs (threshold {args.match_threshold:.3f}): {len(matched)}")

@@ -17,9 +17,7 @@ from typing import List, Sequence
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 
 import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from matplotlib.backends import BackendFilter, backend_registry
 import numpy as np
 
 
@@ -157,11 +155,34 @@ def format_report(rows: Sequence[ErrorRow]) -> str:
     return "\n".join(lines)
 
 
+def configure_matplotlib_backend(show_plt: bool) -> None:
+    if not show_plt:
+        matplotlib.use("Agg")
+        return
+    if os.environ.get("MPLBACKEND"):
+        return
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return
+    print("Warning: --show-plt requested but no display detected; using Agg backend.")
+    matplotlib.use("Agg")
+
+
+def is_interactive_backend(backend_name: str) -> bool:
+    normalized = backend_name.casefold()
+    interactive_backends = {
+        name.casefold() for name in backend_registry.list_builtin(BackendFilter.INTERACTIVE)
+    }
+    return normalized in interactive_backends
+
+
 def plot_xy_points(
     rows: Sequence[ErrorRow],
     output_path: Path,
     title: str,
+    show_plt: bool,
 ) -> None:
+    import matplotlib.pyplot as plt
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if not rows:
         raise SystemExit("No matched pairs available for plotting.")
@@ -241,6 +262,15 @@ def plot_xy_points(
 
     fig.tight_layout()
     fig.savefig(output_path, dpi=160)
+    if show_plt:
+        backend = matplotlib.get_backend()
+        if not is_interactive_backend(backend):
+            print(f"Interactive plot display skipped because backend '{backend}' is non-interactive.")
+        else:
+            try:
+                plt.show()
+            except Exception as exc:
+                raise SystemExit(f"Failed to display plot: {exc}.") from exc
     plt.close(fig)
 
 
@@ -277,11 +307,17 @@ def parse_args() -> argparse.Namespace:
         default="Control Points and Measurement Points (XY)",
         help="Plot title.",
     )
+    parser.add_argument(
+        "--show-plt",
+        action="store_true",
+        help="Display the plot window after saving the image when an interactive backend is available.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    configure_matplotlib_backend(args.show_plt)
     controls = parse_points_file(args.controls)
     measurements = parse_points_file(args.measurements)
 
@@ -306,6 +342,7 @@ def main() -> None:
         rows=rows,
         output_path=args.plot_out,
         title=args.title,
+        show_plt=args.show_plt,
     )
 
     print(f"\nSaved plot to {args.plot_out}")
