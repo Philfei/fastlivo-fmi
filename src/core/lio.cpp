@@ -166,30 +166,39 @@ Odom::Odom(const LioConfig& config) : config_(config)
             logw("Failed to open trajectory file: {}", traj_save_path_);
         }
     }
-    std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
-    const std::filesystem::path bias_path(bias_save_path);
-    bias_ofs_.open(bias_save_path, std::ios::out);
-    if (!bias_ofs_.is_open())
-    {
-        logw("Failed to open bias file: {}", bias_save_path);
-    }
-    bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
+    // std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
+    // const std::filesystem::path bias_path(bias_save_path);
+    // bias_ofs_.open(bias_save_path, std::ios::out);
+    // if (!bias_ofs_.is_open())
+    // {
+    //     logw("Failed to open bias file: {}", bias_save_path);
+    // }
+    // bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
 
-    std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
-    cov_ofs_.open(cov_save_path, std::ios::out);
-    if (!cov_ofs_.is_open())
+    // std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
+    // cov_ofs_.open(cov_save_path, std::ios::out);
+    // if (!cov_ofs_.is_open())
+    // {
+    //     logw("Failed to open covariance file: {}", cov_save_path);
+    // }
+    // cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
+
+    std::string cond_save_path = LogSys::getFilePath(config.log_save_path) + "cond.txt";
+    cond_ofs_.open(cond_save_path, std::ios::out);
+    if (!cond_ofs_.is_open())
     {
-        logw("Failed to open covariance file: {}", cov_save_path);
+        logw("Failed to open condition file: {}", cond_save_path);
     }
-    cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
+    cond_ofs_ << "# timestamp cond_num" << std::endl;
 }
 
 Odom::~Odom()
 {
     clearVoxelMap();
     if (traj_ofs_.is_open()) { traj_ofs_.close(); }
-    if (bias_ofs_.is_open()) { bias_ofs_.close(); }
-    if (cov_ofs_.is_open()) { cov_ofs_.close(); }
+    // if (bias_ofs_.is_open()) { bias_ofs_.close(); }
+    // if (cov_ofs_.is_open()) { cov_ofs_.close(); }
+    if (cond_ofs_.is_open()) { cond_ofs_.close(); }
 }
 
 void Odom::update(SyncLidarImuData& data)
@@ -233,8 +242,9 @@ void Odom::update(SyncLidarImuData& data)
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
-    saveBias();
-    saveCov();
+    // saveBias();
+    // saveCov();
+    saveConditionNum();
 }
 
 void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud, double filter_size)
@@ -539,7 +549,7 @@ void Odom::handleLIO()
     }
 
     const double t1 = WallTime();
-    voxelmap_manager_->StateEstimation(state_propagat_);
+    voxelmap_manager_->StateEstimation(state_propagat_, kappa_r_, kappa_t_);
     state_ = voxelmap_manager_->state_;
     const double t2 = WallTime();
 
@@ -611,34 +621,42 @@ void Odom::saveTrajectory()
               << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
 }
 
-void Odom::saveBias()
-{
-    if (!bias_ofs_.is_open()) { return; }
-    bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
-              << std::fixed << std::setprecision(16)
-              << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
-              << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
-              << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
-}
+// void Odom::saveBias()
+// {
+//     if (!bias_ofs_.is_open()) { return; }
+//     bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
+//               << std::fixed << std::setprecision(16)
+//               << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
+//               << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
+//               << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
+// }
 
-void Odom::saveCov()
+// void Odom::saveCov()
+// {
+//     if (!cov_ofs_.is_open()) { return; }
+//     const auto& cov = state_.cov;
+//     const V3D R_cov = cov.block<3, 3>(0, 0).diagonal();
+//     const V3D t_cov = cov.block<3, 3>(3, 3).diagonal();
+//     const V3D v_cov = cov.block<3 ,3>(6, 6).diagonal();
+//     const V3D bg_cov = cov.block<3, 3>(9, 9).diagonal();
+//     const V3D ba_cov = cov.block<3 ,3>(12, 12).diagonal();
+//     const V3D g_cov = cov.block<3, 3>(15, 15).diagonal();
+//     cov_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ 
+//               << std::scientific << std::setprecision(4) << " "
+//               << R_cov[0] << " " << R_cov[1] << " " << R_cov[2] << " "
+//               << t_cov[0] << " " << t_cov[1] << " " << t_cov[2] << " "
+//               << v_cov[0] << " " << v_cov[1] << " " << v_cov[2] << " "
+//               << bg_cov[0] << " " << bg_cov[1] << " " << bg_cov[2] << " "
+//               << ba_cov[0] << " " << ba_cov[1] << " " << ba_cov[2] << " "
+//               << g_cov[0] << " " << g_cov[1] << " " << g_cov[2] << std::endl;
+// }
+
+void Odom::saveConditionNum()
 {
-    if (!cov_ofs_.is_open()) { return; }
-    const auto& cov = state_.cov;
-    const V3D R_cov = cov.block<3, 3>(0, 0).diagonal();
-    const V3D t_cov = cov.block<3, 3>(3, 3).diagonal();
-    const V3D v_cov = cov.block<3 ,3>(6, 6).diagonal();
-    const V3D bg_cov = cov.block<3, 3>(9, 9).diagonal();
-    const V3D ba_cov = cov.block<3 ,3>(12, 12).diagonal();
-    const V3D g_cov = cov.block<3, 3>(15, 15).diagonal();
-    cov_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ 
-              << std::scientific << std::setprecision(4) << " "
-              << R_cov[0] << " " << R_cov[1] << " " << R_cov[2] << " "
-              << t_cov[0] << " " << t_cov[1] << " " << t_cov[2] << " "
-              << v_cov[0] << " " << v_cov[1] << " " << v_cov[2] << " "
-              << bg_cov[0] << " " << bg_cov[1] << " " << bg_cov[2] << " "
-              << ba_cov[0] << " " << ba_cov[1] << " " << ba_cov[2] << " "
-              << g_cov[0] << " " << g_cov[1] << " " << g_cov[2] << std::endl;
+    if (!cond_ofs_.is_open()) { return; }
+    cond_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
+              << kappa_r_[0] << " " << kappa_r_[1] << " " << kappa_r_[2] << " " 
+              << kappa_t_[0] << " " << kappa_t_[1] << " " << kappa_t_[2] << std::endl;
 }
 
 void Odom::clearVoxelMap()

@@ -23,7 +23,7 @@ public:
     VoxelMapManager(const VoxelMapConfig& config_setting, std::unordered_map<VOXEL_LOC, VoxelOctoTree*>& voxel_map);
     virtual ~VoxelMapManager() = default;
 
-    void StateEstimation(LioState& state_propagat);
+    void StateEstimation(LioState& state_propagat, V3D& kappa_r, V3D& kappa_t);
     void TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud);
 
     void BuildVoxelMap();
@@ -35,6 +35,8 @@ public:
 
     void build_single_residual(pointWithVar& pv, const VoxelOctoTree* current_octo, const int current_layer, bool& is_success, double& prob,
                                PointToPlane& single_ptpl);
+
+    void DgenerateAnalysis(const M6D& HTH, V3D& kappa_r, V3D& kappa_t);
 
     void mapSliding();
     void clearMemOutOfMap(const int& x_max, const int& x_min, const int& y_max, const int& y_min, const int& z_max, const int& z_min);

@@ -63,9 +63,11 @@ private:
 
     inline void saveTrajectory();
 
-    inline void saveBias();
+    // inline void saveBias();
 
-    inline void saveCov();
+    // inline void saveCov();
+
+    inline void saveConditionNum();
 
     void clearVoxelMap();
 
@@ -140,9 +142,12 @@ private:
     double frame_end_ts_{0.0};
     std::string traj_save_path_;
     std::ofstream traj_ofs_;
-    std::ofstream bias_ofs_;
-    // for temp debug
-    std::ofstream cov_ofs_;
+    // std::ofstream bias_ofs_;
+    // // for temp debug
+    // std::ofstream cov_ofs_;
+    std::ofstream cond_ofs_;
+    V3D kappa_r_;
+    V3D kappa_t_;
 };
 
 

@@ -308,8 +308,8 @@ def main() -> None:
     parser.add_argument(
         "--offset",
         type=str,
-        default="0.0,0.0,0.0",
-        help="Body-frame offset vector v in pb = pi + R * v (default: 0.0,0.0,0.0)",
+        default="0.01021,0.001666,0.205",
+        help="Body-frame offset vector v in pb = pi + R * v (default: 0.01021,0.001666,0.205)",
     )
     parser.add_argument(
         "--limit",

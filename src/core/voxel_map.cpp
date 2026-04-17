@@ -2,6 +2,8 @@
 #include "tools/logger.h"
 #include "math.hpp"
 
+#include <Eigen/Eigenvalues>
+
 #include <chrono>
 #include <cmath>
 
@@ -51,7 +53,7 @@ VoxelMapManager::VoxelMapManager(const VoxelMapConfig& config_setting, std::unor
     feats_down_world_ = std::make_shared<PointCloud>();
 }
 
-void VoxelMapManager::StateEstimation(LioState& state_propagat)
+void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3D& kappa_t)
 {
     build_residual_time = 0.0;
     ekf_time = 0.0;
@@ -176,6 +178,8 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat)
         }
         if (EKF_stop_flg) { break; }
     }
+
+    DgenerateAnalysis(H_T_H.block<6, 6>(0, 0), kappa_r, kappa_t);
 
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
@@ -470,6 +474,35 @@ void VoxelMapManager::clearMemOutOfMap(const int& x_max, const int& x_min, const
         }
     }
     logi("[ LIO ] Delete {} root voxels", delete_voxel_cout);
+}
+
+void VoxelMapManager::DgenerateAnalysis(const M6D& HTH, V3D& kappa_r, V3D& kappa_t)
+{
+    const int R_idx = 0;
+    const int t_idx = 3;
+
+    const M3D& Hrr = HTH.block<3, 3>(R_idx, R_idx);
+    const M3D& Hrt = HTH.block<3, 3>(R_idx, t_idx);
+    const M3D& Htt = HTH.block<3, 3>(t_idx, t_idx);
+
+    // shur complement
+    M3D sr = Hrr - Hrt * Htt.inverse() * Hrt.transpose();
+    M3D st = Htt - Hrt.transpose() * Hrr.inverse() * Hrt;
+
+    // compute the eigenvalues of sr
+    Eigen::SelfAdjointEigenSolver<M3D> es(sr, Eigen::ComputeEigenvectors);
+    V3D eigenvalues = es.eigenvalues();
+    for (int i = 0; i < 3; i++) {
+        kappa_r[i] = eigenvalues[2] / eigenvalues[i];
+    }
+    // r_V = es.eigenvectors();
+
+    Eigen::SelfAdjointEigenSolver<M3D> es2(st, Eigen::ComputeEigenvectors);
+    V3D eigenvalues2 = es2.eigenvalues();
+    for (int i = 0; i < 3; i++) {
+        kappa_t[i] = eigenvalues2[2] / eigenvalues2[i];
+    }
+    // t_V = es2.eigenvectors();
 }
 
 } // namespace Feyman_lio

@@ -208,33 +208,34 @@ void A13Data::lidarListener() {
             const auto& points = lidar_msg.points();
             const int filter_step = std::max(1, point_filter_num);
             pointcloud->reserve(points.size());
-            for (int i = 0; i < points.size(); i += filter_step) {
-                Point p;
-                p.x = points[i].x();
-                p.y = points[i].y();
-                p.z = points[i].z();
-                double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
-                if (dist2 >= blind_sqr) {
-                    p.intensity = points[i].reflectivity();
-                    p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
-                    pointcloud->push_back(std::move(p));
-                }
-            }
-
-            // for (int i = 0; i < points.size(); ++i) {
-            //     if (IS_VALID_POINT(points[i]) && IS_NORMAL_POINT(points[i].tag())) {
-            //         Point p;
-            //         p.x = points[i].x();
-            //         p.y = points[i].y();
-            //         p.z = points[i].z();
-            //         double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
-            //         if (dist2 >= blind_sqr) {
-            //             p.intensity = points[i].reflectivity();
-            //             p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
-            //             pointcloud->push_back(std::move(p));
-            //         }
+            
+            // for (int i = 0; i < points.size(); i += filter_step) {
+            //     Point p;
+            //     p.x = points[i].x();
+            //     p.y = points[i].y();
+            //     p.z = points[i].z();
+            //     double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
+            //     if (dist2 >= blind_sqr) {
+            //         p.intensity = points[i].reflectivity();
+            //         p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
+            //         pointcloud->push_back(std::move(p));
             //     }
             // }
+
+            for (int i = 0; i < points.size(); ++i) {
+                if (IS_VALID_POINT(points[i]) && IS_NORMAL_POINT(points[i].tag())) {
+                    Point p;
+                    p.x = points[i].x();
+                    p.y = points[i].y();
+                    p.z = points[i].z();
+                    double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
+                    if (dist2 >= blind_sqr) {
+                        p.intensity = points[i].reflectivity();
+                        p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6;
+                        pointcloud->push_back(std::move(p));
+                    }
+                }
+            }
 
             addPointCloudData(pointcloud, start_ts);
 
