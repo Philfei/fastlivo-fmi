@@ -1,6 +1,7 @@
 #ifndef LIO_H_
 #define LIO_H_
 
+#include "ekf.h"
 #include "imu.h"
 #include "voxel_map.h"
 #include "common/voxel_key.h"
@@ -110,6 +111,7 @@ private:
 
     ImuProcess imu_proc_;
     VoxelMapManagerPtr voxelmap_manager_;
+    EKF ekf_;
 
     LioState state_;
     LioState state_propagat_;

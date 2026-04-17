@@ -148,12 +148,15 @@ Odom::Odom(const LioConfig& config) : config_(config)
     imu_proc_.setGyrBiasCov(V3D(config.b_gyr_cov, config.b_gyr_cov, config.b_gyr_cov));
     imu_proc_.setAccBiasCov(V3D(config.b_acc_cov, config.b_acc_cov, config.b_acc_cov));
     imu_proc_.setImuInitFrameNum(config.imu_init_frame);
+    imu_proc_.setEKF(&ekf_);
     // imu_proc_.disableGravityEst();
 
     initVoxelConfig(config);
     voxelmap_manager_ = std::make_shared<VoxelMapManager>(voxel_config_, voxel_map_);
+    voxelmap_manager_->setEKF(&ekf_);
     voxelmap_manager_->extR_ = extR_;
     voxelmap_manager_->extT_ = extT_;
+    ekf_.setCov(state_.cov);
 
     if (!traj_save_path_.empty())
     {

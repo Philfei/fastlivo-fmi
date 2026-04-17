@@ -1,5 +1,6 @@
 #include "imu.h"
 
+#include "ekf.h"
 #include "tools/logger.h"
 
 #include <algorithm>
@@ -68,6 +69,11 @@ void ImuProcess::disableBiasEst()
 {
     logi("[IMU] Bias estimation disabled.");
     ba_bg_est_en_ = false;
+}
+
+void ImuProcess::setEKF(EKF* ekf)
+{
+    ekf_ = ekf;
 }
 
 void ImuProcess::setExtrinsic(const MD(4, 4)& T)
@@ -170,6 +176,8 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
     const double prop_beg_time = last_prop_end_time_ == 0.0 ? lidar_meas.start_ts : last_prop_end_time_;
     const double prop_end_time = lidar_meas.end_ts;
 
+    if (ekf_ != nullptr) { ekf_->setCov(state.cov); }
+
     V3D acc_imu = acc_s_last_;
     V3D angvel_avr = angvel_last_;
     V3D acc_avr;
@@ -219,7 +227,15 @@ void ImuProcess::UndistortPointCloud(const SyncLidarImuData& lidar_meas, LioStat
         cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt * dt;
         cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt * dt;
 
-        state.cov = F_x * state.cov * F_x.transpose() + cov_w;
+        if (ekf_ != nullptr)
+        {
+            ekf_->predict(F_x, cov_w);
+            state.cov = ekf_->getCov();
+        }
+        else
+        {
+            state.cov = F_x * state.cov * F_x.transpose() + cov_w;
+        }
 
         M3D Exp_f = Exp(angvel_avr, dt);
         R_imu = R_imu * Exp_f;
@@ -311,6 +327,8 @@ void ImuProcess::UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioSta
     const double prop_beg_time = last_prop_end_time_ == 0.0 ? lidar_meas.start_ts : last_prop_end_time_;
     const double prop_end_time = lidar_meas.end_ts;
 
+    if (ekf_ != nullptr) { ekf_->setCov(state.cov); }
+
     V3D acc_imu = acc_s_last_;
     V3D angvel = angvel_last_;
     V3D vel_imu = state.vel;
@@ -367,7 +385,15 @@ void ImuProcess::UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioSta
         cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt;
         cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt;
 
-        state.cov = F_x * state.cov * F_x.transpose() + cov_w;
+        if (ekf_ != nullptr)
+        {
+            ekf_->predict(F_x, cov_w);
+            state.cov = ekf_->getCov();
+        }
+        else
+        {
+            state.cov = F_x * state.cov * F_x.transpose() + cov_w;
+        }
 
         V3D dtheta1 = angvel * dt;
         V3D dvel1 = acc_imu * dt;

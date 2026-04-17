@@ -12,6 +12,8 @@
 
 namespace Feyman_lio {
 
+class EKF;
+
 void calcBodyCov(V3D& pb, float range_inc, float degree_inc, M3D& cov);
 
 class VoxelMapManager
@@ -23,6 +25,7 @@ public:
     VoxelMapManager(const VoxelMapConfig& config_setting, std::unordered_map<VOXEL_LOC, VoxelOctoTree*>& voxel_map);
     virtual ~VoxelMapManager() = default;
 
+    void setEKF(EKF* ekf) { ekf_ = ekf; }
     void StateEstimation(LioState& state_propagat, V3D& kappa_r, V3D& kappa_t);
     void TransformLidar(const M3D rot, const V3D t, const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud);
 
@@ -68,6 +71,7 @@ public:
     std::vector<M3D, Eigen::aligned_allocator<M3D>> body_cov_list_;
     pointWithVarList pv_list_;
     PointToPlaneList ptpl_list_;
+    EKF* ekf_{nullptr};
 
     static int plane_num_;
 };

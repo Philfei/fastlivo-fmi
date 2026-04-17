@@ -12,6 +12,8 @@
 
 namespace Feyman_lio {
 
+class EKF;
+
 class ImuProcess {
 public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -32,6 +34,7 @@ public:
     void setImuInitFrameNum(int num);
     void disableGravityEst();
     void disableBiasEst();
+    void setEKF(EKF* ekf);
     void ApplyPrior(const ImuData& last_imu, const V3D& mean_acc, const V3D& mean_gyr,
                     const V3D& acc_last, const V3D& angvel_last, double last_prop_end_time,
                     double first_lidar_time, bool imu_time_init);
@@ -85,6 +88,7 @@ private:
     std::vector<Pose6DWithIntegral> imu_pose_with_integral_;
     ImuData last_imu_;
     bool has_last_imu_;
+    EKF* ekf_{nullptr};
 };
 
 } // namespace Feyman_lio

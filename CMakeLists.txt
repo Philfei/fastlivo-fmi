@@ -113,6 +113,7 @@ add_custom_target(copy_web ALL
 
 set(SRC_FILES
     src/app/main.cpp
+    src/core/ekf.cpp
     src/core/imu.cpp
     src/core/lio.cpp
     src/core/voxel_octotree.cpp
@@ -157,6 +158,7 @@ target_link_libraries(fastlivo-fmi PRIVATE
 if(BUILD_TESTS)
     add_executable(test_downsample_adaptive
         src/test/test_downsample_adaptive.cpp
+        src/core/ekf.cpp
         src/core/imu.cpp
         src/core/lio.cpp
         src/core/voxel_octotree.cpp

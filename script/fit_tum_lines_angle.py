@@ -51,7 +51,62 @@ def _parse_numbers(line: str):
     return nums
 
 
-def load_xy_auto(file_path: str) -> np.ndarray:
+def quat_to_rot(qx: float, qy: float, qz: float, qw: float) -> np.ndarray:
+    norm = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+    if norm == 0.0:
+        return np.eye(3)
+
+    qx /= norm
+    qy /= norm
+    qz /= norm
+    qw /= norm
+
+    xx = qx * qx
+    yy = qy * qy
+    zz = qz * qz
+    xy = qx * qy
+    xz = qx * qz
+    yz = qy * qz
+    wx = qw * qx
+    wy = qw * qy
+    wz = qw * qz
+
+    return np.array(
+        [
+            [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
+            [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+            [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
+        ],
+        dtype=float,
+    )
+
+
+def parse_vector(text: str, label: str) -> np.ndarray:
+    parts = [p for p in text.replace(",", " ").split() if p]
+    if len(parts) != 3:
+        raise ValueError(f"{label} 需要 3 个数值。")
+
+    try:
+        values = [float(p) for p in parts]
+    except ValueError as exc:
+        raise ValueError(f"{label} 包含非法数值。") from exc
+
+    return np.array(values, dtype=float)
+
+
+def transform_trajectory_xy(pos: np.ndarray,
+                            rot: np.ndarray,
+                            offset: np.ndarray,
+                            swap_xy: bool) -> np.ndarray:
+    compensated = pos + rot @ offset
+    if swap_xy:
+        return np.array([compensated[1], compensated[0]], dtype=float)
+    return compensated[:2].copy()
+
+
+def load_xy_auto(file_path: str,
+                 offset: np.ndarray = None,
+                 swap_xy: bool = True) -> np.ndarray:
     """
     自动识别并读取 xy 坐标。
     支持：
@@ -60,6 +115,17 @@ def load_xy_auto(file_path: str) -> np.ndarray:
     - xy: x,y 或 x y
     """
     points = []
+    warned_identity_rotation = False
+    warned_non_tum_offset = False
+
+    if offset is None:
+        offset = np.zeros(3, dtype=float)
+    else:
+        offset = np.asarray(offset, dtype=float)
+        if offset.shape != (3,):
+            raise ValueError("offset 必须是 3 维向量。")
+
+    use_offset = bool(np.linalg.norm(offset) > 0.0)
 
     with open(file_path, "r", encoding="utf-8") as f:
         for line_num, raw_line in enumerate(f, start=1):
@@ -73,10 +139,41 @@ def load_xy_auto(file_path: str) -> np.ndarray:
                 raise ValueError(f"第 {line_num} 行无法解析为数值:\n{raw_line}")
 
             if len(nums) >= 8:
-                # TUM
-                x, y = nums[1], nums[2]
+                # TUM: timestamp tx ty tz qx qy qz qw
+                pos = np.array(nums[1:4], dtype=float)
+                rot = quat_to_rot(nums[4], nums[5], nums[6], nums[7])
+                xy = transform_trajectory_xy(pos, rot, offset, swap_xy)
+                x, y = xy[0], xy[1]
+            elif len(nums) >= 4:
+                # timestamp x y z
+                pos = np.array(nums[1:4], dtype=float)
+                if use_offset and not warned_identity_rotation:
+                    print(
+                        "警告：检测到无四元数的时间戳轨迹，offset 将按单位旋转直接补偿。",
+                        file=sys.stderr,
+                    )
+                    warned_identity_rotation = True
+                xy = transform_trajectory_xy(pos, np.eye(3), offset, swap_xy)
+                x, y = xy[0], xy[1]
+            elif len(nums) >= 3:
+                # xyz
+                if use_offset and not warned_non_tum_offset:
+                    print(
+                        "警告：当前输入不是 TUM/时间戳轨迹，offset 仅对轨迹位姿生效，"
+                        "xyz/xy 输入将忽略补偿。",
+                        file=sys.stderr,
+                    )
+                    warned_non_tum_offset = True
+                x, y = nums[0], nums[1]
             elif len(nums) >= 2:
-                # xyz / xy
+                # xy
+                if use_offset and not warned_non_tum_offset:
+                    print(
+                        "警告：当前输入不是 TUM/时间戳轨迹，offset 仅对轨迹位姿生效，"
+                        "xyz/xy 输入将忽略补偿。",
+                        file=sys.stderr,
+                    )
+                    warned_non_tum_offset = True
                 x, y = nums[0], nums[1]
             else:
                 raise ValueError(f"第 {line_num} 行字段数不足，无法提取 xy:\n{raw_line}")
@@ -299,6 +396,17 @@ def main():
     parser.add_argument("input_file", type=str, help="输入轨迹文件路径")
     parser.add_argument("--m", type=int, required=True, help="前 m 个点")
     parser.add_argument("--n", type=int, required=True, help="后 n 个点")
+    parser.add_argument(
+        "--offset",
+        type=str,
+        default="0.01021,0.001666,0.205",
+        help="位姿补偿向量 v，按 p' = p + R * v 计算，默认与 align_controlpoints_with_offset.py 一致。",
+    )
+    parser.add_argument(
+        "--no-swap-xy",
+        action="store_true",
+        help="补偿后不交换 XY。默认行为与 align_controlpoints_with_offset.py 一致，会交换 XY。",
+    )
     parser.add_argument("--plot", action="store_true", help="绘图显示结果")
     parser.add_argument("--save-plot", type=str, default="", help="保存绘图到文件，例如 result.png")
 
@@ -314,7 +422,12 @@ def main():
         sys.exit(1)
 
     try:
-        points = load_xy_auto(str(path))
+        offset = parse_vector(args.offset, "offset")
+        points = load_xy_auto(
+            str(path),
+            offset=offset,
+            swap_xy=not args.no_swap_xy,
+        )
     except Exception as e:
         print(f"读取失败：{e}", file=sys.stderr)
         sys.exit(1)
@@ -364,6 +477,8 @@ def main():
     print(f"总点数: {total}")
     print(f"前 m 个点: m = {args.m}")
     print(f"后 n 个点: n = {args.n}")
+    print(f"补偿 offset: ({offset[0]:.6f}, {offset[1]:.6f}, {offset[2]:.6f})")
+    print(f"补偿后交换 XY: {'否' if args.no_swap_xy else '是'}")
     print()
 
     print("[第一条直线：前 m 个点拟合]")

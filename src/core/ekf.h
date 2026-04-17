@@ -10,23 +10,26 @@ class EKF {
 public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
-    EKF() {}
-    ~EKF() {}
+    struct UpdateResult {
+        EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+
+        VD(DIM_STATE) solution = VD(DIM_STATE)::Zero();
+        MD(DIM_STATE, DIM_STATE) gain_projection = MD(DIM_STATE, DIM_STATE)::Zero();
+        MD(DIM_STATE, DIM_STATE) posterior_cov = MD(DIM_STATE, DIM_STATE)::Zero();
+    };
+
+    EKF();
+    ~EKF() = default;
 
     void setCov(const MD(DIM_STATE, DIM_STATE)& cov);
-    void setQ(const MD(DIM_NOISE, DIM_NOISE)& Q);
-    void setG(const MD(DIM_STATE, DIM_NOISE)& G);
-    MD(DIM_STATE, DIM_STATE) getCov() const;
+    const MD(DIM_STATE, DIM_STATE)& getCov() const;
 
-    void predict(double dt, MD(DIM_STATE, DIM_STATE) Fx);
+    void predict(const MD(DIM_STATE, DIM_STATE)& Fx, const MD(DIM_STATE, DIM_STATE)& Q);
+    UpdateResult solveUpdate(const M6D& HTH, const VD(6)& HTz, const VD(DIM_STATE)& state_delta) const;
+    void commitPosterior(const MD(DIM_STATE, DIM_STATE)& posterior_cov);
 private:
-    MD(DIM_STATE, DIM_STATE) cov;
-    MD(DIM_STATE, DIM_NOISE) G;
-    MD(DIM_NOISE, DIM_NOISE) Q;
+    MD(DIM_STATE, DIM_STATE) cov_;
 };
-
-
-
 };
 
 #endif

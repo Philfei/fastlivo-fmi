@@ -1,4 +1,5 @@
 #include "voxel_map.h"
+#include "ekf.h"
 #include "tools/logger.h"
 #include "math.hpp"
 
@@ -55,8 +56,15 @@ VoxelMapManager::VoxelMapManager(const VoxelMapConfig& config_setting, std::unor
 
 void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3D& kappa_t)
 {
+    if (ekf_ == nullptr)
+    {
+        loge("[ LIO ] EKF not configured, skip state estimation.");
+        return;
+    }
+
     build_residual_time = 0.0;
     ekf_time = 0.0;
+    ekf_->setCov(state_.cov);
 
     const double t_state_esti_start = WallTime();
     cross_mat_list_.clear();
@@ -80,10 +88,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
     pv_list_.assign(feats_down_size_, pointWithVar());
 
     int rematch_num = 0;
-    MD(DIM_STATE, DIM_STATE) G, H_T_H, I_STATE;
-    G.setZero();
-    H_T_H.setZero();
-    I_STATE.setIdentity();
+    M6D H_T_H = M6D::Zero();
 
     bool EKF_stop_flg = false;
     int iterCount = 0;
@@ -92,8 +97,9 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
         double total_residual = 0.0;
         PointCloudPtr world_lidar = std::make_shared<PointCloud>();
         TransformLidar(state_.rot, state_.pos, feats_down_body_, world_lidar);
-        M3D rot_var = state_.cov.block<3, 3>(0, 0);
-        M3D t_var = state_.cov.block<3, 3>(3, 3);
+        const MD(DIM_STATE, DIM_STATE)& cov = ekf_->getCov();
+        M3D rot_var = cov.block<3, 3>(0, 0);
+        M3D t_var = cov.block<3, 3>(3, 3);
         for (size_t i = 0; i < feats_down_body_->size(); i++)
         {
             pointWithVar& pv = pv_list_[i];
@@ -152,13 +158,11 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
             meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
         }
         EKF_stop_flg = false;
-        auto&& HTz = Hsub_T_R_inv * meas_vec;
-        H_T_H.block<6, 6>(0, 0) = Hsub_T_R_inv * Hsub;
-        MD(DIM_STATE, DIM_STATE)&& K_1 = (H_T_H.block<DIM_STATE, DIM_STATE>(0, 0) + state_.cov.block<DIM_STATE, DIM_STATE>(0, 0).inverse()).inverse();
-        G.block<DIM_STATE, 6>(0, 0) = K_1.block<DIM_STATE, 6>(0, 0) * H_T_H.block<6, 6>(0, 0);
+        const VD(6) HTz = Hsub_T_R_inv * meas_vec;
+        H_T_H = Hsub_T_R_inv * Hsub;
         auto vec = state_propagat - state_;
-        VD(DIM_STATE) solution =
-            K_1.block<DIM_STATE, 6>(0, 0) * HTz + vec.block<DIM_STATE, 1>(0, 0) - G.block<DIM_STATE, 6>(0, 0) * vec.block<6, 1>(0, 0);
+        const EKF::UpdateResult update_result = ekf_->solveUpdate(H_T_H, HTz, vec);
+        const VD(DIM_STATE) solution = update_result.solution;
         state_ += solution;
         auto rot_add = solution.block<3, 1>(0, 0);
         auto t_add = solution.block<3, 1>(3, 0);
@@ -170,16 +174,15 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
 
         if (!EKF_stop_flg && (rematch_num >= 2 || (iterCount == config_setting_.max_iterations_ - 1)))
         {
-            state_.cov.block<DIM_STATE, DIM_STATE>(0, 0) =
-                (I_STATE.block<DIM_STATE, DIM_STATE>(0, 0) - G.block<DIM_STATE, DIM_STATE>(0, 0))
-                * state_.cov.block<DIM_STATE, DIM_STATE>(0, 0);
+            ekf_->commitPosterior(update_result.posterior_cov);
+            state_.cov = ekf_->getCov();
             position_last_ = state_.pos;
             EKF_stop_flg = true;
         }
         if (EKF_stop_flg) { break; }
     }
 
-    DgenerateAnalysis(H_T_H.block<6, 6>(0, 0), kappa_r, kappa_t);
+    DgenerateAnalysis(H_T_H, kappa_r, kappa_t);
 
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
