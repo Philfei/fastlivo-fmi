@@ -169,14 +169,14 @@ Odom::Odom(const LioConfig& config) : config_(config)
             logw("Failed to open trajectory file: {}", traj_save_path_);
         }
     }
-    // std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
-    // const std::filesystem::path bias_path(bias_save_path);
-    // bias_ofs_.open(bias_save_path, std::ios::out);
-    // if (!bias_ofs_.is_open())
-    // {
-    //     logw("Failed to open bias file: {}", bias_save_path);
-    // }
-    // bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
+    std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
+    const std::filesystem::path bias_path(bias_save_path);
+    bias_ofs_.open(bias_save_path, std::ios::out);
+    if (!bias_ofs_.is_open())
+    {
+        logw("Failed to open bias file: {}", bias_save_path);
+    }
+    bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
 
     // std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
     // cov_ofs_.open(cov_save_path, std::ios::out);
@@ -199,7 +199,7 @@ Odom::~Odom()
 {
     clearVoxelMap();
     if (traj_ofs_.is_open()) { traj_ofs_.close(); }
-    // if (bias_ofs_.is_open()) { bias_ofs_.close(); }
+    if (bias_ofs_.is_open()) { bias_ofs_.close(); }
     // if (cov_ofs_.is_open()) { cov_ofs_.close(); }
     if (cond_ofs_.is_open()) { cond_ofs_.close(); }
 }
@@ -245,7 +245,7 @@ void Odom::update(SyncLidarImuData& data)
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
-    // saveBias();
+    saveBias();
     // saveCov();
     saveConditionNum();
 }
@@ -624,15 +624,15 @@ void Odom::saveTrajectory()
               << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
 }
 
-// void Odom::saveBias()
-// {
-//     if (!bias_ofs_.is_open()) { return; }
-//     bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
-//               << std::fixed << std::setprecision(16)
-//               << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
-//               << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
-//               << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
-// }
+void Odom::saveBias()
+{
+    if (!bias_ofs_.is_open()) { return; }
+    bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
+              << std::fixed << std::setprecision(16)
+              << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
+              << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
+              << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
+}
 
 // void Odom::saveCov()
 // {
