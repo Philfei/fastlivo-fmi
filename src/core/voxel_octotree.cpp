@@ -176,14 +176,12 @@ bool VoxelOctoTree::updatePlaneFromStats(VoxelPlane* plane)
     plane->covariance_ = point_cluster_stats_.sigma_p_pt_ / static_cast<double>(plane->points_size_)
                         - plane->center_ * plane->center_.transpose();
 
-    Eigen::EigenSolver<M3D> es(plane->covariance_);
-    Eigen::Matrix3cd evecs = es.eigenvectors();
-    Eigen::Vector3cd evals = es.eigenvalues();
-    const Eigen::Vector3d evals_real = evals.real();
+    Eigen::SelfAdjointEigenSolver<M3D> es(plane->covariance_);
+    const Eigen::Vector3d evals_real = es.eigenvalues();
     Eigen::Matrix3d::Index evals_min, evals_max;
     evals_real.rowwise().sum().minCoeff(&evals_min);
     evals_real.rowwise().sum().maxCoeff(&evals_max);
-    const M3D eigen_vectors = evecs.real();
+    const M3D eigen_vectors = es.eigenvectors();
 
     plane->normal_ << eigen_vectors(0, evals_min), eigen_vectors(1, evals_min), eigen_vectors(2, evals_min);
     plane->radius_ = static_cast<float>(std::sqrt(std::max(0.0, evals_real(evals_max))));

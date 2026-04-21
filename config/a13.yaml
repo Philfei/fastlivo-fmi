@@ -46,10 +46,16 @@ extrin_calib:
   #           -0.3420202,  0.0000000,  -0.9396926 ]
 
   # transform from mid360 lidar to im19 in A13, calibrate result
+  # extrinT: [0.02603, -0.001666, 0.03297]
+  # extrinR: [-0.939013, 0.000186394, 0.343881,
+  #            0.00561375, 0.999875, 0.0147871,
+  #           -0.343835, 0.0158158, -0.938897]
+  
+  # 此外参在 data_control_260413_1 中，与室内控制点相比 z 轴误差更小，y 轴误差更大
   extrinT: [0.02603, -0.001666, 0.03297]
-  extrinR: [-0.939013, 0.000186394, 0.343881,
-             0.00561375, 0.999875, 0.0147871,
-            -0.343835, 0.0158158, -0.938897]
+  extrinR: [-0.9391059, 0.0013084, 0.3436253,
+            0.0055674, 0.9999194, 0.011408,
+            -0.3435827, 0.0126265, -0.9390375]
 
   # transform from mid360 lidar to im19 in A13, computed from cad, add perturbation
   # extrinT: [0.02603, -0.001666, 0.03297]
@@ -120,4 +126,4 @@ save:
   log_save_path: "./logs/"
   pcd_save_en: true
   pcd_save_path: "./logs/pcd/"
-  pcd_save_all_frame: false
+  pcd_save_all_frame: true

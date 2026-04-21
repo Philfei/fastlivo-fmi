@@ -251,6 +251,37 @@ if(BUILD_TESTS)
         Threads::Threads
     )
 
+    add_executable(test_file_data_sort
+        src/test/test_file_data_sort.cpp
+        src/data/read_data.cpp
+        src/data/base_data.cpp
+        src/tools/logger.cpp
+    )
+    if(USE_MIMALLOC)
+        enable_mimalloc(test_file_data_sort)
+    endif()
+    target_include_directories(test_file_data_sort PRIVATE
+        thirdparty
+        ${CMAKE_SOURCE_DIR}
+        src
+        src/core
+        src/core/common
+        src/data
+        src/tools
+        ${PROTO_GEN_DIR}
+        thirdparty/fmtlog
+        thirdparty/fmtlog/fmt/include
+        ${ZMQ_INCLUDES}
+        ${PROJECT_SOURCE_DIR}/thirdparty
+        ${PROJECT_SOURCE_DIR}/thirdparty/Eigen
+    )
+    target_link_libraries(test_file_data_sort PRIVATE
+        proto_objs
+        fmtlog_ext
+        ${ZMQ_LIBS}
+        Threads::Threads
+    )
+
     # add_executable(test_voxel_incremental_update
     #     src/test/test_voxel_incremental_update.cpp
     #     src/core/voxel_octotree.cpp

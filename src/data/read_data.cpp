@@ -43,6 +43,9 @@ bool IsChunkFile(const std::string& filepath) {
 
 namespace Feyman_lio {
 
+#define IS_VALID_POINT(p)       (p.x() != 0 || p.y() != 0 || p.z() != 0) && p.reflectivity() != 0
+#define IS_NORMAL_POINT(tag)    (((tag & 0x30) >> 4) | ((tag & 0x0C) >> 2) | (tag & 0x03)) == 0
+
 FileData::StreamArray FileData::buildStreams() const {
     auto make_stream = [&](SensorType type, const std::string& subdir) {
         SensorStream stream;
@@ -65,7 +68,8 @@ FileData::StreamArray FileData::buildStreams() const {
             const double ta = ExtractTimestamp(fs::path(a).filename().string());
             const double tb = ExtractTimestamp(fs::path(b).filename().string());
             if (ta == 0.0 || tb == 0.0) { return a < b; }
-            return ta < tb;
+            if (ta != tb) { return ta < tb; }
+            return a < b;
         });
         return stream;
     };
@@ -265,19 +269,33 @@ void FileData::handleLidarPayload(const std::string& payload) {
     PointCloudPtr pointcloud = std::make_shared<PointCloud>();
     const auto& points = lidar_msg.points();
     pointcloud->reserve(points.size());
-    const int step = std::max(1, point_filter_num_);
-    for (int i = 0; i < points.size(); i += step) {
-        Point p;
-        p.x = points[i].x();
-        p.y = points[i].y();
-        p.z = points[i].z();
-        const double dist2 = p.x * p.x + p.y * p.y + p.z * p.z;
-        if (dist2 < blind_sqr_) {
-            continue;
+    // for (int i = 0; i < points.size(); i += point_filter_num_) {
+    //     Point p;
+    //     p.x = points[i].x();
+    //     p.y = points[i].y();
+    //     p.z = points[i].z();
+    //     const double dist2 = p.x * p.x + p.y * p.y + p.z * p.z;
+    //     if (dist2 < blind_sqr_) {
+    //         continue;
+    //     }
+    //     p.intensity = static_cast<float>(points[i].reflectivity());
+    //     p.time_offset = static_cast<float>(points[i].offset_time()) / 1e6f;
+    //     pointcloud->push_back(std::move(p));
+    // }
+
+    for (int i = 0; i < points.size(); ++i) {
+        if (IS_VALID_POINT(points[i]) && IS_NORMAL_POINT(points[i].tag())) {
+            Point p;
+            p.x = points[i].x();
+            p.y = points[i].y();
+            p.z = points[i].z();
+            double dist2 = p.x*p.x + p.y*p.y + p.z*p.z;
+            if (dist2 >= blind_sqr_) {
+                p.intensity = points[i].reflectivity();
+                p.time_offset = static_cast<float> (points[i].offset_time()) / 1e6f;
+                pointcloud->push_back(std::move(p));
+            }
         }
-        p.intensity = static_cast<float>(points[i].reflectivity());
-        p.time_offset = static_cast<float>(points[i].offset_time()) / 1e6f;
-        pointcloud->push_back(std::move(p));
     }
 
     if (pointcloud->empty()) {

@@ -182,7 +182,7 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
         if (EKF_stop_flg) { break; }
     }
 
-    DgenerateAnalysis(H_T_H, kappa_r, kappa_t);
+    // DgenerateAnalysis(H_T_H, kappa_r, kappa_t);
 
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
