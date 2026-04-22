@@ -71,6 +71,8 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
     cross_mat_list_.reserve(feats_down_size_);
     lidar_cov_list_.clear();
     lidar_cov_list_.reserve(feats_down_size_);
+    imu_cov_list_.clear();
+    imu_cov_list_.reserve(feats_down_size_);
 
     for (size_t i = 0; i < feats_down_lidar_->size(); i++)
     {
@@ -81,6 +83,10 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
         lidar_cov_list_.push_back(var);
         const V3D point_imu = extR_ * point_lidar + extT_;
         M3D point_crossmat;
+        point_crossmat << SKEW_SYM_MATRX(point_lidar);
+        var = extR_ * var * extR_.transpose() + extR_ * point_crossmat * state_.cov_extR * point_crossmat.transpose() 
+            * extR_.transpose() + state_.cov_extT;
+        imu_cov_list_.push_back(var);
         point_crossmat << SKEW_SYM_MATRX(point_imu);
         cross_mat_list_.push_back(point_crossmat);
     }
@@ -106,9 +112,10 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
             pv.point_lidar << (*feats_down_lidar_)[i].x, (*feats_down_lidar_)[i].y, (*feats_down_lidar_)[i].z;
             pv.point_world << (*world_lidar)[i].x, (*world_lidar)[i].y, (*world_lidar)[i].z;
 
-            M3D cov = lidar_cov_list_[i];
+            M3D cov = imu_cov_list_[i];
             M3D point_crossmat = cross_mat_list_[i];
-            cov = state_.rot * cov * state_.rot.transpose() + (-point_crossmat) * rot_var * (-point_crossmat.transpose()) + t_var;
+            cov = state_.rot * cov * state_.rot.transpose() + state_.rot * (-point_crossmat) * rot_var 
+                * (-point_crossmat.transpose()) * state_.rot.transpose() + t_var;
             pv.var = cov;
             pv.lidar_var = lidar_cov_list_[i];
         }
@@ -133,29 +140,35 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
         Eigen::VectorXd meas_vec(effct_feat_num_);
         meas_vec.setZero();
 
+        M3D R_w_l = state_propagat.rot * extR_;
         for (int i = 0; i < effct_feat_num_; i++)
         {
-            auto& ptpl = ptpl_list_[i];
-            const V3D point_imu = extR_ * ptpl.point_lidar_ + extT_;
+            const auto& ptpl = ptpl_list_[i];
+            const pointWithVar& pv = *ptpl.point_;
+            const VoxelPlane& plane = *ptpl.plane_;
+            const V3D point_imu = extR_ * pv.point_lidar + extT_;
             M3D point_crossmat;
-            point_crossmat << SKEW_SYM_MATRX(point_imu);
 
             V3D point_world = state_propagat.rot * point_imu + state_propagat.pos;
             Eigen::Matrix<double, 1, 6> J_nq;
-            J_nq.block<1, 3>(0, 0) = point_world - ptpl_list_[i].center_;
-            J_nq.block<1, 3>(0, 3) = -ptpl_list_[i].normal_;
+            J_nq.block<1, 3>(0, 0) = point_world - plane.center_;
+            J_nq.block<1, 3>(0, 3) = -plane.normal_;
 
-            M3D var = state_propagat.rot * extR_ * ptpl_list_[i].lidar_cov_ * (state_propagat.rot * extR_).transpose();
+            point_crossmat << SKEW_SYM_MATRX(pv.point_lidar);
+            M3D var = R_w_l * pv.lidar_var * R_w_l.transpose()
+                    + R_w_l * point_crossmat * state_.cov_extR * point_crossmat.transpose() * R_w_l.transpose() 
+                    + state_.cov_extT;
+            point_crossmat << SKEW_SYM_MATRX(point_imu);
 
-            double sigma_l = J_nq * ptpl_list_[i].plane_var_ * J_nq.transpose();
+            double sigma_l = J_nq * plane.plane_var_ * J_nq.transpose();
 
-            R_inv(i) = 1.0 / (0.001 + sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
+            R_inv(i) = 1.0 / (0.001 + sigma_l + plane.normal_.transpose() * var * plane.normal_);
 
-            V3D A(point_crossmat * state_.rot.transpose() * ptpl_list_[i].normal_);
-            Hsub.row(i) << VEC_FROM_ARRAY(A), ptpl_list_[i].normal_[0], ptpl_list_[i].normal_[1], ptpl_list_[i].normal_[2];
-            Hsub_T_R_inv.col(i) << A[0] * R_inv(i), A[1] * R_inv(i), A[2] * R_inv(i), ptpl_list_[i].normal_[0] * R_inv(i),
-                ptpl_list_[i].normal_[1] * R_inv(i), ptpl_list_[i].normal_[2] * R_inv(i);
-            meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
+            V3D A(point_crossmat * state_.rot.transpose() * plane.normal_);
+            Hsub.row(i) << VEC_FROM_ARRAY(A), plane.normal_[0], plane.normal_[1], plane.normal_[2];
+            Hsub_T_R_inv.col(i) << A[0] * R_inv(i), A[1] * R_inv(i), A[2] * R_inv(i), plane.normal_[0] * R_inv(i),
+                plane.normal_[1] * R_inv(i), plane.normal_[2] * R_inv(i);
+            meas_vec(i) = -ptpl.dis_to_plane_;
         }
         EKF_stop_flg = false;
         const VD(6) HTz = Hsub_T_R_inv * meas_vec;
@@ -222,11 +235,18 @@ void VoxelMapManager::BuildVoxelMap()
         calcLidarCov(point_lidar, static_cast<float>(config_setting_.dept_err_), static_cast<float>(config_setting_.beam_err_), var);
         const V3D point_imu = extR_ * point_lidar + extT_;
         M3D point_crossmat;
+        // point_crossmat << SKEW_SYM_MATRX(point_imu);
+        // var = (state_.rot * extR_) * var * (state_.rot * extR_).transpose() 
+        //     + (-point_crossmat) * state_.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() 
+        //     + state_.cov.block<3, 3>(3, 3);
+        // pv.var = var;
+
+        point_crossmat << SKEW_SYM_MATRX(point_lidar);
+        M3D imu_var = extR_ * var * extR_.transpose() + extR_ * point_crossmat * state_.cov_extR
+                    * point_crossmat.transpose() * extR_.transpose() + state_.cov_extT;
         point_crossmat << SKEW_SYM_MATRX(point_imu);
-        var = (state_.rot * extR_) * var * (state_.rot * extR_).transpose() 
-            + (-point_crossmat) * state_.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() 
-            + state_.cov.block<3, 3>(3, 3);
-        pv.var = var;
+        pv.var = state_.rot * imu_var * state_.rot.transpose() + state_.rot * point_crossmat * state_.cov.block<3, 3>(0, 0)
+                    * point_crossmat.transpose() * state_.rot.transpose() + state_.cov.block<3, 3>(3, 3);
         input_points.push_back(pv);
     }
     BuildVoxelMap(input_points);
@@ -316,8 +336,7 @@ void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneL
     const double voxel_size = config_setting_.max_voxel_size_;
     const double inv_voxel_size = 1.0 / voxel_size;
     ptpl_list.clear();
-    PointToPlaneList all_ptpl_list(pv_list.size());
-    std::vector<bool> useful_ptpl(pv_list.size(), false);
+    ptpl_list.reserve(pv_list.size());
 
     for (size_t i = 0; i < pv_list.size(); i++)
     {
@@ -339,29 +358,20 @@ void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneL
             if (!is_sucess)
             {
                 VOXEL_LOC near_position = position;
-                if (loc_xyz[0] > (current_octo->voxel_center_[0] + current_octo->quater_length_)) { near_position.x = near_position.x + 1; }
-                else if (loc_xyz[0] < (current_octo->voxel_center_[0] - current_octo->quater_length_)) { near_position.x = near_position.x - 1; }
-                if (loc_xyz[1] > (current_octo->voxel_center_[1] + current_octo->quater_length_)) { near_position.y = near_position.y + 1; }
-                else if (loc_xyz[1] < (current_octo->voxel_center_[1] - current_octo->quater_length_)) { near_position.y = near_position.y - 1; }
-                if (loc_xyz[2] > (current_octo->voxel_center_[2] + current_octo->quater_length_)) { near_position.z = near_position.z + 1; }
-                else if (loc_xyz[2] < (current_octo->voxel_center_[2] - current_octo->quater_length_)) { near_position.z = near_position.z - 1; }
+                if (pv.point_world[0] > (current_octo->voxel_center_[0] + current_octo->quater_length_)) { near_position.x = near_position.x + 1; }
+                else if (pv.point_world[0] < (current_octo->voxel_center_[0] - current_octo->quater_length_)) { near_position.x = near_position.x - 1; }
+                if (pv.point_world[1] > (current_octo->voxel_center_[1] + current_octo->quater_length_)) { near_position.y = near_position.y + 1; }
+                else if (pv.point_world[1] < (current_octo->voxel_center_[1] - current_octo->quater_length_)) { near_position.y = near_position.y - 1; }
+                if (pv.point_world[2] > (current_octo->voxel_center_[2] + current_octo->quater_length_)) { near_position.z = near_position.z + 1; }
+                else if (pv.point_world[2] < (current_octo->voxel_center_[2] - current_octo->quater_length_)) { near_position.z = near_position.z - 1; }
                 auto iter_near = voxel_map_.find(near_position);
                 if (iter_near != voxel_map_.end()) { build_single_residual(pv, iter_near->second, 0, is_sucess, prob, single_ptpl); }
             }
             if (is_sucess)
             {
-                useful_ptpl[i] = true;
-                all_ptpl_list[i] = single_ptpl;
-            }
-            else
-            {
-                useful_ptpl[i] = false;
+                ptpl_list.push_back(single_ptpl);
             }
         }
-    }
-    for (size_t i = 0; i < useful_ptpl.size(); i++)
-    {
-        if (useful_ptpl[i]) { ptpl_list.push_back(all_ptpl_list[i]); }
     }
 }
 
@@ -396,11 +406,8 @@ void VoxelMapManager::build_single_residual(pointWithVar& pv, const VoxelOctoTre
                 if (this_prob > prob)
                 {
                     prob = this_prob;
-                    single_ptpl.lidar_cov_ = pv.lidar_var;
-                    single_ptpl.point_lidar_ = pv.point_lidar;
-                    single_ptpl.plane_var_ = plane.plane_var_;
-                    single_ptpl.normal_ = plane.normal_;
-                    single_ptpl.center_ = plane.center_;
+                    single_ptpl.point_ = &pv;
+                    single_ptpl.plane_ = &plane;
                     single_ptpl.dis_to_plane_ = plane.normal_(0) * point_world(0) + plane.normal_(1) * point_world(1) + plane.normal_(2) * point_world(2) + plane.d_;
                 }
                 return;

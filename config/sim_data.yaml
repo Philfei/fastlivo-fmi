@@ -1,0 +1,89 @@
+zmq_setting:
+  # endpoint setting
+  zmq_lidar_endpoint: "ipc:///tmp/lidar_data"
+  # zmq_imu_endpoint: "ipc:///tmp/livox_imu_data"
+  zmq_imu_endpoint: "ipc:///tmp/imu_data"
+  # zmq_image_endpoint: "tcp://192.168.10.1:6060"
+  zmq_image_endpoint: "tcp://127.0.0.1:6060"
+  zmq_gnss_endpoint: "ipc:///tmp/gnss_data"
+  # topic setting
+  zmq_lidar_topic: "lidar_topic"
+  zmq_imu_topic: "imu_topic"
+  zmq_gnss_topic: "rtk_topic"
+  zmq_image_topic: "camera/compressed"
+  # fps setting, for log only
+  zmq_lidar_fps: 10.0
+  zmq_imu_fps: 100.0
+  zmq_gnss_fps: 10.0
+  zmq_image_fps: 20.0
+
+
+# 假设设备从静止启动
+init_info:
+  init_from_prior: true
+  init_pos: [0.0, -0.40, 1.40]
+  init_quat: [0.0, 0.0, 0.0, 1.0]         # qx qy qz qw
+  # init_ba: [-0.0196, -0.0294, 0.0392]
+  # init_bg: [0.003490659, -0.002424068, 0.002908882]
+  init_ba: [0.0, 0.0, 0.0]
+  init_bg: [0.0, 0.0, 0.0]
+
+
+extrin_calib:
+  # for simulation data
+  extrinT: [0.02603, -0.001666, 0.03297]
+  extrinR: [0.9396926,  0.0000000,  0.3420202,
+             0.0000000,  1.0000000,  0.0000000,
+            -0.3420202,  0.0000000,  0.9396926 ]
+  
+  # add perturbation to extrinT and extrinR
+  # extrinT: [0.03, 0.0, 0.03]
+  # extrinR: [0.9414648, -0.0022338,  0.3371039,
+  #           0.0046107,  0.9999698, -0.0062503,
+  #           -0.3370797,  0.0074387,  0.9414467 ]
+
+preprocess:
+  point_filter_num: 1
+  filter_size_surf: 0.2
+  scan_line: 4
+  blind: 1.0
+
+imu:
+  # IM19     随机游走   零偏不稳定性
+  # 陀螺：  0.3 deg/sqrt(h)  2deg/h
+  # 加计： 0.05 m/s/sqrt(h) 30 ug
+  # adjust according to im19
+  imu_int_frame: 30
+  acc_cov: 6.944444444e-7
+  gyr_cov: 7.615435495e-9
+  b_acc_cov: 1.72872e-9
+  b_gyr_cov: 1.880354443e-12
+
+  # imu_int_frame: 30
+  # acc_cov: 1.7361e-5
+  # gyr_cov: 7.615435495e-8
+  # b_acc_cov: 4.3218e-8
+  # b_gyr_cov: 1.880354443e-11
+
+lio:
+  max_iterations: 5
+  dept_err: 0.02
+  beam_err: 0.05
+  min_eigen_value: 0.0025 # 0.005
+  voxel_size: 0.5
+  max_layer: 2
+  max_points_num: 50
+  layer_init_num: [5, 5, 5, 5, 5]
+  sigma_num: 3.0
+
+local_map:  
+  map_sliding_en: true
+  half_map_size: 100
+  sliding_thresh: 8
+
+save:
+  traj_save_path: "./logs/traj.txt"
+  log_save_path: "./logs/"
+  pcd_save_en: true
+  pcd_save_path: "./logs/pcd/"
+  pcd_save_all_frame: false

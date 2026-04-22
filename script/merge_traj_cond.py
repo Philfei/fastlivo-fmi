@@ -58,10 +58,11 @@ def merge_rows(
 ) -> List[str]:
     timestamps = sorted(set(traj_rows) & set(cond_rows), key=float)
     merged: List[str] = []
+    start_ts = float(timestamps[0])
     for ts in timestamps:
         traj_xyz = traj_rows[ts]
         cond_vals = cond_rows[ts]
-        merged.append(f"{ts} {traj_xyz[0]} {traj_xyz[1]} {traj_xyz[2]} {cond_vals[0]} {cond_vals[1]}")
+        merged.append(f"{float(ts) - start_ts} {traj_xyz[0]} {traj_xyz[1]} {traj_xyz[2]} {cond_vals[0]} {cond_vals[1]}")
     return merged
 
 

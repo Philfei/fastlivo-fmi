@@ -114,14 +114,19 @@ void BuildPointWithVarList(const PointCloudPtr& lidar_cloud,
         M3D lidar_var;
         calcLidarCov(point_lidar, static_cast<float>(dept_err), static_cast<float>(beam_err), lidar_var);
 
-        const V3D point_imu = extR * pv.point_lidar + extT;
-        M3D point_crossmat;
-        point_crossmat << SKEW_SYM_MATRX(point_imu);
-
+        const V3D point_imu = extR * point_lidar + extT;
         pv.lidar_var = lidar_var;
-        pv.var = (state.rot * extR) * lidar_var * (state.rot * extR).transpose() +
-                 (-point_crossmat) * state.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() +
-                 state.cov.block<3, 3>(3, 3);
+        // pv.var = (state.rot * extR) * lidar_var * (state.rot * extR).transpose() +
+        //          (-point_crossmat) * state.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() +
+        //          state.cov.block<3, 3>(3, 3);
+
+        M3D point_crossmat;
+        point_crossmat << SKEW_SYM_MATRX(point_lidar);
+        M3D imu_var = extR * lidar_var * extR.transpose() + extR * point_crossmat * state.cov_extR
+                    * point_crossmat.transpose() * extR.transpose() + state.cov_extT;
+        point_crossmat << SKEW_SYM_MATRX(point_imu);
+        pv.var = state.rot * imu_var * state.rot.transpose() + state.rot * point_crossmat * state.cov.block<3, 3>(0, 0)
+                    * point_crossmat.transpose() * state.rot.transpose() + state.cov.block<3, 3>(3, 3);
     }
 }
 
@@ -150,6 +155,7 @@ Odom::Odom(const LioConfig& config) : config_(config)
     imu_proc_.setImuInitFrameNum(config.imu_init_frame);
     imu_proc_.setEKF(&ekf_);
     // imu_proc_.disableGravityEst();
+    // imu_proc_.disableBiasEst();
 
     initVoxelConfig(config);
     voxelmap_manager_ = std::make_shared<VoxelMapManager>(voxel_config_, voxel_map_);

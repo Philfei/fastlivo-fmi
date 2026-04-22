@@ -69,6 +69,7 @@ public:
     int effct_feat_num_{0};
     std::vector<M3D, Eigen::aligned_allocator<M3D>> cross_mat_list_;
     std::vector<M3D, Eigen::aligned_allocator<M3D>> lidar_cov_list_;
+    std::vector<M3D, Eigen::aligned_allocator<M3D>> imu_cov_list_;
     pointWithVarList pv_list_;
     PointToPlaneList ptpl_list_;
     EKF* ekf_{nullptr};

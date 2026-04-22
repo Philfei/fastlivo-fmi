@@ -23,6 +23,8 @@ struct LioState {
         this->gravity = V3D::Zero();
         this->cov = MD(DIM_STATE, DIM_STATE)::Identity() * INIT_COV;
         this->cov.block<9, 9>(9, 9) = MD(9, 9)::Identity() * 0.00001;
+        this->cov_extR = M3D::Identity() *  1e-6;
+        this->cov_extT = M3D::Identity() *  1e-6;
     }
 
     LioState(const LioState& other) {
@@ -91,6 +93,8 @@ struct LioState {
     V3D bias_a;
     V3D gravity;
     MD(DIM_STATE, DIM_STATE) cov;
+    M3D cov_extR;
+    M3D cov_extT;
 };
 
 }

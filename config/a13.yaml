@@ -63,19 +63,6 @@ extrin_calib:
   #            0.0058667, 0.9999497, -0.0081302,
   #           -0.3521123, -0.0055439, -0.9359413]
 
-  # for simulation data
-  # extrinT: [0.02603, -0.001666, 0.03297]
-  # extrinR: [0.9396926,  0.0000000,  0.3420202,
-  #            0.0000000,  1.0000000,  0.0000000,
-  #           -0.3420202,  0.0000000,  0.9396926 ]
-  
-  # add perturbation to extrinT and extrinR
-  # extrinT: [0.03, 0.0, 0.03]
-  # extrinR: [0.9414648, -0.0022338,  0.3371039,
-  #           0.0046107,  0.9999698, -0.0062503,
-  #           -0.3370797,  0.0074387,  0.9414467 ]
-
-
 preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
@@ -126,4 +113,4 @@ save:
   log_save_path: "./logs/"
   pcd_save_en: true
   pcd_save_path: "./logs/pcd/"
-  pcd_save_all_frame: true
+  pcd_save_all_frame: false
