@@ -88,7 +88,7 @@ double ComputeMedianRange(const PointCloud& cloud)
     return ranges[mid];
 }
 
-void BuildPointWithVarList(const PointCloudPtr& body_cloud,
+void BuildPointWithVarList(const PointCloudPtr& lidar_cloud,
                            const PointCloudPtr& world_cloud,
                            const LioState& state,
                            const M3D& extR,
@@ -98,28 +98,28 @@ void BuildPointWithVarList(const PointCloudPtr& body_cloud,
                            pointWithVarList& output_points)
 {
     output_points.clear();
-    if (!body_cloud || !world_cloud || body_cloud->size() != world_cloud->size())
+    if (!lidar_cloud || !world_cloud || lidar_cloud->size() != world_cloud->size())
     {
         return;
     }
 
-    output_points.assign(body_cloud->size(), pointWithVar());
-    for (size_t i = 0; i < body_cloud->size(); ++i)
+    output_points.assign(lidar_cloud->size(), pointWithVar());
+    for (size_t i = 0; i < lidar_cloud->size(); ++i)
     {
         pointWithVar& pv = output_points[i];
-        pv.point_b << (*body_cloud)[i].x, (*body_cloud)[i].y, (*body_cloud)[i].z;
-        pv.point_w << (*world_cloud)[i].x, (*world_cloud)[i].y, (*world_cloud)[i].z;
+        pv.point_lidar << (*lidar_cloud)[i].x, (*lidar_cloud)[i].y, (*lidar_cloud)[i].z;
+        pv.point_world << (*world_cloud)[i].x, (*world_cloud)[i].y, (*world_cloud)[i].z;
 
-        V3D point_body = pv.point_b;
-        M3D body_var;
-        calcBodyCov(point_body, static_cast<float>(dept_err), static_cast<float>(beam_err), body_var);
+        V3D point_lidar = pv.point_lidar;
+        M3D lidar_var;
+        calcLidarCov(point_lidar, static_cast<float>(dept_err), static_cast<float>(beam_err), lidar_var);
 
-        const V3D point_imu = extR * pv.point_b + extT;
+        const V3D point_imu = extR * pv.point_lidar + extT;
         M3D point_crossmat;
         point_crossmat << SKEW_SYM_MATRX(point_imu);
 
-        pv.body_var = body_var;
-        pv.var = (state.rot * extR) * body_var * (state.rot * extR).transpose() +
+        pv.lidar_var = lidar_var;
+        pv.var = (state.rot * extR) * lidar_var * (state.rot * extR).transpose() +
                  (-point_crossmat) * state.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() +
                  state.cov.block<3, 3>(3, 3);
     }
@@ -517,7 +517,7 @@ void Odom::handleLIO()
     // voxelgridDownsampleSingle(feats_undistort_, state_update_feats_, filter_size_surf_min_);
     // map_update_feats_ = state_update_feats_;
 
-    voxelmap_manager_->feats_down_body_ = state_update_feats_;
+    voxelmap_manager_->feats_down_lidar_ = state_update_feats_;
 
     const double t_down = WallTime();
 

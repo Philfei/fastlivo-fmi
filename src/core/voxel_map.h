@@ -14,7 +14,7 @@ namespace Feyman_lio {
 
 class EKF;
 
-void calcBodyCov(V3D& pb, float range_inc, float degree_inc, M3D& cov);
+void calcLidarCov(V3D& point_lidar, float range_inc, float degree_inc, M3D& cov);
 
 class VoxelMapManager
 {
@@ -53,7 +53,7 @@ public:
     std::unordered_map<VOXEL_LOC, VoxelOctoTree*> voxel_map_;
 
     PointCloudPtr feats_undistort_;
-    PointCloudPtr feats_down_body_;
+    PointCloudPtr feats_down_lidar_;
     PointCloudPtr feats_down_world_;
 
     M3D extR_{M3D::Identity()};
@@ -68,7 +68,7 @@ public:
     int feats_down_size_{0};
     int effct_feat_num_{0};
     std::vector<M3D, Eigen::aligned_allocator<M3D>> cross_mat_list_;
-    std::vector<M3D, Eigen::aligned_allocator<M3D>> body_cov_list_;
+    std::vector<M3D, Eigen::aligned_allocator<M3D>> lidar_cov_list_;
     pointWithVarList pv_list_;
     PointToPlaneList ptpl_list_;
     EKF* ekf_{nullptr};

@@ -382,6 +382,7 @@ void ImuProcess::UndistortPointCloud2(const SyncLidarImuData& lidar_meas, LioSta
 
         cov_w.block<3, 3>(0, 0).diagonal() = cov_gyr_ * dt;
         cov_w.block<3, 3>(6, 6).diagonal() = cov_acc_ * dt;
+        // 这里无需考虑一阶高斯-马尔科夫过程中的相关性，因为在配置文件的零偏不稳定性输入中已经计算过了
         cov_w.block<3, 3>(9, 9).diagonal() = cov_bias_gyr_ * dt;
         cov_w.block<3, 3>(12, 12).diagonal() = cov_bias_acc_ * dt;
 

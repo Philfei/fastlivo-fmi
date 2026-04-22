@@ -39,12 +39,12 @@ void VoxelOctoTree::resetPlaneStats()
 
 void VoxelOctoTree::accumulatePointToPlaneStats(const pointWithVar& pv)
 {
-    const V3D& point = pv.point_w;
+    const V3D& point_world = pv.point_world;
     const M3D& cov = pv.var;
-    const M3D point_outer = point * point.transpose();
+    const M3D point_outer = point_world * point_world.transpose();
 
     point_cluster_stats_.point_count_++;
-    point_cluster_stats_.sigma_p_ += point;
+    point_cluster_stats_.sigma_p_ += point_world;
     point_cluster_stats_.sigma_p_pt_ += point_outer;
     // X
     point_cluster_stats_.sigma_cov11_ppt_ += cov(0, 0) * point_outer;
@@ -54,9 +54,9 @@ void VoxelOctoTree::accumulatePointToPlaneStats(const pointWithVar& pv)
     point_cluster_stats_.sigma_cov23_ppt_ += cov(1, 2) * point_outer;
     point_cluster_stats_.sigma_cov33_ppt_ += cov(2, 2) * point_outer;
     // Y
-    point_cluster_stats_.sigma_cov_e1_pt_ += cov.col(0) * point.transpose();
-    point_cluster_stats_.sigma_cov_e2_pt_ += cov.col(1) * point.transpose();
-    point_cluster_stats_.sigma_cov_e3_pt_ += cov.col(2) * point.transpose();
+    point_cluster_stats_.sigma_cov_e1_pt_ += cov.col(0) * point_world.transpose();
+    point_cluster_stats_.sigma_cov_e2_pt_ += cov.col(1) * point_world.transpose();
+    point_cluster_stats_.sigma_cov_e3_pt_ += cov.col(2) * point_world.transpose();
     // Z
     point_cluster_stats_.sigma_cov_ += cov;
 }
@@ -236,9 +236,9 @@ void VoxelOctoTree::cut_octo_tree()
     for (size_t i = 0; i < temp_points_.size(); i++)
     {
         int xyz[3] = {0, 0, 0};
-        if (temp_points_[i].point_w[0] > voxel_center_[0]) { xyz[0] = 1; }
-        if (temp_points_[i].point_w[1] > voxel_center_[1]) { xyz[1] = 1; }
-        if (temp_points_[i].point_w[2] > voxel_center_[2]) { xyz[2] = 1; }
+        if (temp_points_[i].point_world[0] > voxel_center_[0]) { xyz[0] = 1; }
+        if (temp_points_[i].point_world[1] > voxel_center_[1]) { xyz[1] = 1; }
+        if (temp_points_[i].point_world[2] > voxel_center_[2]) { xyz[2] = 1; }
         int leafnum = 4 * xyz[0] + 2 * xyz[1] + xyz[2];
         if (leaves_[leafnum] == nullptr)
         {
@@ -293,9 +293,9 @@ void VoxelOctoTree::UpdateOctoTree(const pointWithVar& pv)
             if (layer_ < max_layer_)
             {
                 int xyz[3] = {0, 0, 0};
-                if (pv.point_w[0] > voxel_center_[0]) { xyz[0] = 1; }
-                if (pv.point_w[1] > voxel_center_[1]) { xyz[1] = 1; }
-                if (pv.point_w[2] > voxel_center_[2]) { xyz[2] = 1; }
+                if (pv.point_world[0] > voxel_center_[0]) { xyz[0] = 1; }
+                if (pv.point_world[1] > voxel_center_[1]) { xyz[1] = 1; }
+                if (pv.point_world[2] > voxel_center_[2]) { xyz[2] = 1; }
                 const int leafnum = 4 * xyz[0] + 2 * xyz[1] + xyz[2];
                 if (leaves_[leafnum] != nullptr)
                 {

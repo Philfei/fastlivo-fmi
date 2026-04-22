@@ -12,7 +12,7 @@ namespace {
 pointWithVar makePoint(double x, double y, double z)
 {
     pointWithVar pv;
-    pv.point_w << x, y, z;
+    pv.point_world << x, y, z;
     pv.var = M3D::Identity() * 1e-4;
     return pv;
 }
@@ -36,8 +36,8 @@ VoxelPlane buildBatchPlane(const pointWithVarList& points, float planer_threshol
 
     for (const auto& pv : points)
     {
-        plane.covariance_ += pv.point_w * pv.point_w.transpose();
-        plane.center_ += pv.point_w;
+        plane.covariance_ += pv.point_world * pv.point_world.transpose();
+        plane.center_ += pv.point_world;
     }
 
     plane.center_ /= static_cast<double>(plane.points_size_);
@@ -83,7 +83,7 @@ VoxelPlane buildBatchPlane(const pointWithVarList& points, float planer_threshol
             }
 
             const double denom = static_cast<double>(plane.points_size_) * (evals_real[evals_min] - evals_real[m]);
-            Eigen::Matrix<double, 1, 3> F_m = (pv.point_w - plane.center_).transpose() / denom
+            Eigen::Matrix<double, 1, 3> F_m = (pv.point_world - plane.center_).transpose() / denom
                 * (evecs.real().col(m) * evecs.real().col(evals_min).transpose()
                  + evecs.real().col(evals_min) * evecs.real().col(m).transpose());
             F.row(m) = F_m;

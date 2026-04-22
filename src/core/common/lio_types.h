@@ -83,9 +83,9 @@ struct pointWithVar
 {
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
-    V3D point_b;     // point in the lidar body frame
-    V3D point_w;     // point in the world frame
-    M3D body_var;
+    V3D point_lidar; // point in the lidar frame
+    V3D point_world; // point in the world frame
+    M3D lidar_var;
     M3D var;
 
     pointWithVar() = default;
@@ -95,11 +95,11 @@ struct PointToPlane
 {
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
-    V3D point_b_;
+    V3D point_lidar_;
     V3D normal_;
     V3D center_;
     M6D plane_var_;
-    M3D body_cov_;
+    M3D lidar_cov_;
     float dis_to_plane_;
 };
 
