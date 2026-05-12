@@ -69,6 +69,10 @@ struct LioConfig {
     bool save_pcd_en;
     std::string pcd_path;
     bool pcd_save_all_frame;
+    bool save_state_en;
+    std::string save_state_path;
+    bool save_condation_num_en;
+    std::string save_condation_num_path;
 };
 
 

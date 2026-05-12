@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Plot bias_a and bias_g time series from a bias log text file.
+Plot bias_a and bias_g time series from a state or bias log text file.
 
 Usage:
-  python script/plot_biases.py build/logs/bias.txt
-  python script/plot_biases.py build/logs/bias.txt --output build/bias_plot.png
+  python script/plot_biases.py build/logs/state.txt
+  python script/plot_biases.py build/logs/state.txt --output build/bias_plot.png
 """
 
 import argparse
@@ -18,6 +18,22 @@ import matplotlib.pyplot as plt
 from matplotlib import transforms
 
 
+def find_axis_indices(header_tokens: List[str], bases: Tuple[str, ...]) -> Optional[List[int]]:
+    index_by_name = {token: idx for idx, token in enumerate(header_tokens)}
+    indices = []
+    for axis in ("x", "y", "z"):
+        match = None
+        for base in bases:
+            name = f"{base}_{axis}" if base else axis
+            if name in index_by_name:
+                match = index_by_name[name]
+                break
+        if match is None:
+            return None
+        indices.append(match)
+    return indices
+
+
 def parse_bias_file(
     path: Path,
 ) -> Tuple[List[float], List[List[float]], List[List[float]], Optional[List[List[float]]]]:
@@ -26,6 +42,10 @@ def parse_bias_file(
     bias_g: List[List[float]] = [[], [], []]
     gravity: Optional[List[List[float]]] = None
     has_g: Optional[bool] = None
+    timestamp_idx = 0
+    bias_a_indices: Optional[List[int]] = None
+    bias_g_indices: Optional[List[int]] = None
+    gravity_indices: Optional[List[int]] = None
     first_time = None
     with path.open("r", encoding="utf-8", errors="ignore") as handle:
         for line in handle:
@@ -35,33 +55,60 @@ def parse_bias_file(
             if stripped.startswith("#"):
                 header_tokens = stripped.lstrip("#").strip().split()
                 if header_tokens:
-                    has_g = all(token in header_tokens for token in ("g_x", "g_y", "g_z"))
-                    if has_g:
+                    if "timestamp" in header_tokens:
+                        timestamp_idx = header_tokens.index("timestamp")
+                    bias_a_indices = find_axis_indices(header_tokens, ("ba", "bias_a"))
+                    bias_g_indices = find_axis_indices(header_tokens, ("bg", "bias_g"))
+                    gravity_indices = find_axis_indices(header_tokens, ("g", "gravity"))
+                    if gravity_indices is None:
+                        gravity_indices = [
+                            header_tokens.index(name)
+                            for name in ("gx", "gy", "gz")
+                            if name in header_tokens
+                        ]
+                        if len(gravity_indices) != 3:
+                            gravity_indices = None
+                    has_g = gravity_indices is not None
+                    if has_g and gravity is None:
                         gravity = [[], [], []]
                 continue
             parts = stripped.split()
-            if len(parts) < 7:
-                continue
-            if has_g is None:
-                has_g = len(parts) >= 10
-                if has_g:
-                    gravity = [[], [], []]
-            if has_g and len(parts) < 10:
-                continue
             try:
-                values = [float(v) for v in parts[:7]]
+                if bias_a_indices is not None and bias_g_indices is not None:
+                    required_indices = [timestamp_idx] + bias_a_indices + bias_g_indices
+                    if gravity_indices is not None:
+                        required_indices += gravity_indices
+                    if len(parts) <= max(required_indices):
+                        continue
+                    timestamp = float(parts[timestamp_idx])
+                    bias_a_values = [float(parts[idx]) for idx in bias_a_indices]
+                    bias_g_values = [float(parts[idx]) for idx in bias_g_indices]
+                    gravity_values = [float(parts[idx]) for idx in gravity_indices] if gravity_indices else None
+                else:
+                    if len(parts) < 7:
+                        continue
+                    if has_g is None:
+                        has_g = len(parts) >= 10
+                        if has_g:
+                            gravity = [[], [], []]
+                    if has_g and len(parts) < 10:
+                        continue
+                    values = [float(v) for v in parts[:7]]
+                    timestamp = values[0]
+                    bias_a_values = values[1:4]
+                    bias_g_values = values[4:7]
+                    gravity_values = [float(parts[idx]) for idx in range(7, 10)] if has_g else None
             except ValueError:
                 continue
-            timestamp = values[0]
             if first_time is None:
                 first_time = timestamp
             times.append(timestamp - first_time)
             for idx in range(3):
-                bias_a[idx].append(values[1 + idx])
-                bias_g[idx].append(values[4 + idx])
-            if has_g and gravity is not None:
+                bias_a[idx].append(bias_a_values[idx])
+                bias_g[idx].append(bias_g_values[idx])
+            if gravity_values is not None and gravity is not None:
                 for idx in range(3):
-                    gravity[idx].append(float(parts[7 + idx]))
+                    gravity[idx].append(gravity_values[idx])
     return times, bias_a, bias_g, gravity
 
 
@@ -139,8 +186,8 @@ def add_tail_mean_lines(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Plot bias_a and bias_g from a log text file.")
-    parser.add_argument("paths", nargs="+", type=Path, help="One or two bias log files.")
+    parser = argparse.ArgumentParser(description="Plot bias_a and bias_g from a state or bias log text file.")
+    parser.add_argument("paths", nargs="+", type=Path, help="One or two state/bias log files.")
     parser.add_argument(
         "--output",
         type=Path,

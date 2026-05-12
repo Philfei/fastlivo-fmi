@@ -370,6 +370,10 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
         }
     }
     ok &= RequireBool(kv, "save.pcd_save_all_frame", config.pcd_save_all_frame);
+    ok &= RequireBool(kv, "save.save_state_en", config.save_state_en);
+    ok &= RequireString(kv, "save.save_state_path", config.save_state_path);
+    ok &= RequireBool(kv, "save.save_condation_num_en", config.save_condation_num_en);
+    ok &= RequireString(kv, "save.save_condation_num_path", config.save_condation_num_path);
 
     return ok;
 }
@@ -450,6 +454,10 @@ void LogConfig(const LioConfig& config) {
     logi("  pcd_save_en: {}", config.save_pcd_en);
     logi("  pcd_save_path: {}", config.pcd_path);
     logi("  pcd_save_all_frame: {}", config.pcd_save_all_frame);
+    logi("  save_state_en: {}", config.save_state_en);
+    logi("  save_state_path: {}", config.save_state_path);
+    logi("  save_condation_num_en: {}", config.save_condation_num_en);
+    logi("  save_condation_num_path: {}", config.save_condation_num_path);
 }
 
 }  // namespace Feyman_lio

@@ -175,14 +175,21 @@ Odom::Odom(const LioConfig& config) : config_(config)
             logw("Failed to open trajectory file: {}", traj_save_path_);
         }
     }
-    std::string bias_save_path = LogSys::getFilePath(config.log_save_path) + "bias.txt";
-    const std::filesystem::path bias_path(bias_save_path);
-    bias_ofs_.open(bias_save_path, std::ios::out);
-    if (!bias_ofs_.is_open())
+    if (config.save_state_en)
     {
-        logw("Failed to open bias file: {}", bias_save_path);
+        const std::filesystem::path state_path(config.save_state_path);
+        if (!state_path.parent_path().empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(state_path.parent_path(), ec);
+        }
+        state_ofs_.open(config.save_state_path, std::ios::out);
+        if (!state_ofs_.is_open())
+        {
+            logw("Failed to open state file: {}", config.save_state_path);
+        }
+        state_ofs_ << "# timestamp qx qy qz qw px py pz vx vy vz bg_x bg_y bg_z ba_x ba_y ba_z gx gy gz" << std::endl;
     }
-    bias_ofs_ << "# timestamp ba_x ba_y ba_z bg_x bg_y bg_z g_x g_y g_z (unit: g, rad/s, m/s^2)" << std::endl;
 
     // std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
     // cov_ofs_.open(cov_save_path, std::ios::out);
@@ -192,20 +199,28 @@ Odom::Odom(const LioConfig& config) : config_(config)
     // }
     // cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
 
-    std::string cond_save_path = LogSys::getFilePath(config.log_save_path) + "cond.txt";
-    cond_ofs_.open(cond_save_path, std::ios::out);
-    if (!cond_ofs_.is_open())
+    if (config.save_condation_num_en)
     {
-        logw("Failed to open condition file: {}", cond_save_path);
+        const std::filesystem::path cond_path(config.save_condation_num_path);
+        if (!cond_path.parent_path().empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(cond_path.parent_path(), ec);
+        }
+        cond_ofs_.open(config.save_condation_num_path, std::ios::out);
+        if (!cond_ofs_.is_open())
+        {
+            logw("Failed to open condition file: {}", config.save_condation_num_path);
+        }
+        cond_ofs_ << "# timestamp cond_num" << std::endl;
     }
-    cond_ofs_ << "# timestamp cond_num" << std::endl;
 }
 
 Odom::~Odom()
 {
     clearVoxelMap();
     if (traj_ofs_.is_open()) { traj_ofs_.close(); }
-    if (bias_ofs_.is_open()) { bias_ofs_.close(); }
+    if (state_ofs_.is_open()) { state_ofs_.close(); }
     // if (cov_ofs_.is_open()) { cov_ofs_.close(); }
     if (cond_ofs_.is_open()) { cond_ofs_.close(); }
 }
@@ -251,9 +266,15 @@ void Odom::update(SyncLidarImuData& data)
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
-    saveBias();
     // saveCov();
-    saveConditionNum();
+    if (state_ofs_.is_open())
+    {
+        saveState();
+    }
+    if (cond_ofs_.is_open())
+    {
+        saveConditionNum();
+    }
 }
 
 void Odom::voxelgridDownsample(const PointCloudPtr& input_cloud, PointCloudPtr& trans_cloud, double filter_size)
@@ -630,14 +651,17 @@ void Odom::saveTrajectory()
               << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << std::endl;
 }
 
-void Odom::saveBias()
+void Odom::saveState()
 {
-    if (!bias_ofs_.is_open()) { return; }
-    bias_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " " 
-              << std::fixed << std::setprecision(16)
-              << state_.bias_a[0]/G_m_s2 << " " << state_.bias_a[1]/G_m_s2 << " " << state_.bias_a[2]/G_m_s2 << " "
-              << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
-              << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
+    if (!state_ofs_.is_open()) { return; }
+    Quaterniond q(state_.rot);
+    state_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ << " "
+                << q.x() << " " << q.y() << " " << q.z() << " " << q.w() << " "
+                << state_.pos[0] << " " << state_.pos[1] << " " << state_.pos[2] << " "
+                << state_.vel[0] << " " << state_.vel[1] << " " << state_.vel[2] << " "
+                << state_.bias_g[0] << " " << state_.bias_g[1] << " " << state_.bias_g[2] << " "
+                << state_.bias_a[0] << " " << state_.bias_a[1] << " " << state_.bias_a[2] << " "
+                << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
 }
 
 // void Odom::saveCov()

@@ -64,7 +64,7 @@ private:
 
     inline void saveTrajectory();
 
-    inline void saveBias();
+    inline void saveState();
 
     // inline void saveCov();
 
@@ -144,7 +144,7 @@ private:
     double frame_end_ts_{0.0};
     std::string traj_save_path_;
     std::ofstream traj_ofs_;
-    std::ofstream bias_ofs_;
+    std::ofstream state_ofs_;
     // // for temp debug
     // std::ofstream cov_ofs_;
     std::ofstream cond_ofs_;
