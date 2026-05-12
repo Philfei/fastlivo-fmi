@@ -66,6 +66,8 @@ extrin_calib:
 preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
+  downsample_point_min: 2000
+  downsample_point_max: 4000
   scan_line: 4
   blind: 1.0
 
@@ -116,5 +118,5 @@ save:
   pcd_save_all_frame: false
   save_state_en: true
   save_state_path: "./logs/state.txt"
-  save_condation_num_en: false
+  save_condation_num_en: true
   save_condation_num_path: "./logs/cond.txt"

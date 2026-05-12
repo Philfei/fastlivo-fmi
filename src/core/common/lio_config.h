@@ -37,6 +37,8 @@ struct LioConfig {
     // preprocess setting
     int point_filter_num;
     double filter_size_surf;
+    int downsample_point_min = 2000;
+    int downsample_point_max = 6000;
     int scan_line;
     double blind;
 

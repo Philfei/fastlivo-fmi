@@ -315,6 +315,8 @@ bool ReadConfig(const std::string& config_path, LioConfig& config) {
 
     ok &= RequireInt(kv, "preprocess.point_filter_num", config.point_filter_num);
     ok &= RequireDouble(kv, "preprocess.filter_size_surf", config.filter_size_surf);
+    ok &= RequireInt(kv, "preprocess.downsample_point_min", config.downsample_point_min);
+    ok &= RequireInt(kv, "preprocess.downsample_point_max", config.downsample_point_max);
     ok &= RequireInt(kv, "preprocess.scan_line", config.scan_line);
     ok &= RequireDouble(kv, "preprocess.blind", config.blind);
 
@@ -422,6 +424,8 @@ void LogConfig(const LioConfig& config) {
     logi("preprocess:");
     logi("  point_filter_num: {}", config.point_filter_num);
     logi("  filter_size_surf: {}", config.filter_size_surf);
+    logi("  downsample_point_min: {}", config.downsample_point_min);
+    logi("  downsample_point_max: {}", config.downsample_point_max);
     logi("  scan_line: {}", config.scan_line);
     logi("  blind: {}", config.blind);
 

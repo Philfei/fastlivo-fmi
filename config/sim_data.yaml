@@ -45,6 +45,8 @@ extrin_calib:
 preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
+  downsample_point_min: 2000
+  downsample_point_max: 6000
   scan_line: 4
   blind: 1.0
 

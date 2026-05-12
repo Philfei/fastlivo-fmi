@@ -461,20 +461,20 @@ void Odom::voxelgridDownsampleAdaptive(const PointCloudPtr& input_cloud,
     }
     scale_indicator /= static_cast<double>(adaptive_voxel_state_.median_range_window.size());
 
-    double desired_count = static_cast<double>(adaptive_voxel_config_.point_count_min);
-    if (adaptive_voxel_config_.point_count_max > adaptive_voxel_config_.point_count_min)
+    double desired_count = static_cast<double>(adaptive_voxel_config_.downsample_point_min);
+    if (adaptive_voxel_config_.downsample_point_max > adaptive_voxel_config_.downsample_point_min)
     {
         if (scale_indicator >= adaptive_voxel_config_.scene_scale_thresh)
         {
-            desired_count = static_cast<double>(adaptive_voxel_config_.point_count_max);
+            desired_count = static_cast<double>(adaptive_voxel_config_.downsample_point_max);
         }
         else
         {
             const double normalized_scale = std::clamp(scale_indicator / adaptive_voxel_config_.scene_scale_thresh, 0.0, 1.0);
             const double rho = 1.0 - std::pow(1.0 - normalized_scale, adaptive_voxel_config_.setpoint_exp);
-            desired_count = static_cast<double>(adaptive_voxel_config_.point_count_min) +
-                            static_cast<double>(adaptive_voxel_config_.point_count_max -
-                                                adaptive_voxel_config_.point_count_min) * rho;
+            desired_count = static_cast<double>(adaptive_voxel_config_.downsample_point_min) +
+                            static_cast<double>(adaptive_voxel_config_.downsample_point_max -
+                                                adaptive_voxel_config_.downsample_point_min) * rho;
         }
     }
     const double temp_count = static_cast<double>(temp_cloud->size());
@@ -703,6 +703,8 @@ void Odom::initVoxelConfig(const LioConfig& config)
     voxel_config_.max_layer_ = config.max_layer;
     voxel_config_.max_iterations_ = config.max_iterations;
     voxel_config_.max_points_num_ = config.max_points_num;
+    adaptive_voxel_config_.downsample_point_min = config.downsample_point_min;
+    adaptive_voxel_config_.downsample_point_max = config.downsample_point_max;
     voxel_config_.sigma_num_ = config.sigma_num;
     voxel_config_.max_voxel_size_ = config.voxel_size;
     voxel_config_.planner_threshold_ = config.min_eigen_value;

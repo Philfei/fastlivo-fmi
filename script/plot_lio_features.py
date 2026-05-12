@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """
-Plot LIO feature counts from log files.
+Plot LIO feature counts and optional timing series from log files.
 
 Usage:
   python script/plot_lio_features.py build/logs/LIO_no_omp.log
   python script/plot_lio_features.py log_a.log log_b.log --output build/lio_features_compare.png
+  python script/plot_lio_features.py build/logs/LIO.log --timing-steps downsample_ms icp_ms
+  python script/plot_lio_features.py build/logs/LIO.log --timing-steps all
 """
 
 import argparse
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import matplotlib
 
@@ -39,6 +41,24 @@ FEATURE_COLORS: Dict[str, str] = {
     "effective": "#2ca02c",
 }
 LOG_COLORS: List[str] = ["#1f77b4", "#d62728"]
+TimingMetric = Tuple[str, str, re.Pattern]
+TIMING_METRICS: List[TimingMetric] = [
+    ("IMU process", "imu_process_ms", re.compile(r"IMU process time:\s*([\d.]+)\s*ms")),
+    ("Build voxel map", "build_voxel_map_ms", re.compile(r"Build voxel map.*time:\s*([\d.]+)\s*ms")),
+    ("Downsample", "downsample_ms", re.compile(r"downsample time:\s*([\d.]+)\s*ms")),
+    ("ICP", "icp_ms", re.compile(r"icp time:\s*([\d.]+)\s*ms")),
+    ("Update map", "update_map_ms", re.compile(r"update map time:\s*([\d.]+)\s*ms")),
+    ("Clear mem", "clear_mem_ms", re.compile(r"clear mem time:\s*([\d.]+)\s*ms")),
+    ("Build residual", "build_residual_ms", re.compile(r"build residual time\s*([\d.]+)\s*ms")),
+    ("EKF", "ekf_ms", re.compile(r"ekf time\s*([\d.]+)\s*ms")),
+    (
+        "State estimation total",
+        "state_estimation_ms",
+        re.compile(r"State estimation and mapping total time:\s*([\d.]+)\s*ms"),
+    ),
+    ("Frontend total", "frontend_ms", re.compile(r"Frontend total time:\s*([\d.]+)\s*ms")),
+]
+TIMING_METRIC_BY_KEY: Dict[str, TimingMetric] = {metric[1]: metric for metric in TIMING_METRICS}
 
 
 def parse_features(path: Path) -> Tuple[List[int], List[int], List[Optional[int]], List[int]]:
@@ -91,6 +111,33 @@ def log_label(path: Path) -> str:
     return path.stem or path.name
 
 
+def collect_timings(path: Path, metrics: Iterable[TimingMetric]) -> Dict[str, List[float]]:
+    values: Dict[str, List[float]] = {key: [] for _, key, _ in metrics}
+    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        for line in handle:
+            for _, key, pattern in metrics:
+                match = pattern.search(line)
+                if match:
+                    values[key].append(float(match.group(1)))
+    return values
+
+
+def resolve_timing_steps(step_args: Optional[List[str]]) -> List[TimingMetric]:
+    if not step_args:
+        return []
+    if "all" in step_args:
+        return TIMING_METRICS
+
+    seen = set()
+    metrics: List[TimingMetric] = []
+    for key in step_args:
+        if key in seen:
+            continue
+        seen.add(key)
+        metrics.append(TIMING_METRIC_BY_KEY[key])
+    return metrics
+
+
 def plot_feature_series(
     ax: plt.Axes,
     x_values: List[int],
@@ -140,8 +187,23 @@ def plot_feature_series(
         )
 
 
+def plot_timing_series(
+    ax: plt.Axes,
+    timing_values: Dict[str, List[float]],
+    metrics: Iterable[TimingMetric],
+    label_prefix: str,
+    line_style: str,
+) -> None:
+    for label, key, _ in metrics:
+        values = timing_values.get(key, [])
+        if not values:
+            continue
+        x_values = list(range(1, len(values) + 1))
+        ax.plot(x_values, values, linestyle=line_style, label=f"{label_prefix} {label}")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Plot LIO feature counts from log files.")
+    parser = argparse.ArgumentParser(description="Plot LIO feature counts and optional timing series from log files.")
     parser.add_argument("logs", nargs="+", type=Path, help="One or two log file paths.")
     parser.add_argument(
         "--output",
@@ -157,6 +219,12 @@ def main() -> None:
         help="Plot mode: 0=raw, 1=state/down, 2=effective, 3=all, 4=map.",
     )
     parser.add_argument("--title", type=str, default="LIO feature counts", help="Plot title.")
+    parser.add_argument(
+        "--timing-steps",
+        nargs="+",
+        choices=["all"] + [key for _, key, _ in TIMING_METRICS],
+        help="Optional timing steps to plot. Use 'all' or one or more metric keys.",
+    )
     args = parser.parse_args()
 
     if len(args.logs) not in (1, 2):
@@ -174,13 +242,32 @@ def main() -> None:
             raise SystemExit(f"No feature records found in {path}.")
         series.append((path, raw, state, map_counts, effective))
 
-    fig, ax = plt.subplots(figsize=(10.0, 5.0))
+    timing_metrics = resolve_timing_steps(args.timing_steps)
+    timing_series = []
+    if timing_metrics:
+        has_timing_records = False
+        for path in logs:
+            timing_values = collect_timings(path, timing_metrics)
+            if not any(timing_values.values()):
+                print(f"Warning: no selected timing records found in {path}.", file=sys.stderr)
+            else:
+                has_timing_records = True
+            timing_series.append((path, timing_values))
+        if not has_timing_records:
+            raise SystemExit("No selected timing records found in the provided log file(s).")
+
+    subplot_count = 2 if timing_metrics else 1
+    fig_height = 5.0 * subplot_count
+    fig, axes = plt.subplots(nrows=subplot_count, figsize=(10.0, fig_height))
+    if subplot_count == 1:
+        axes = [axes]
+    feature_ax = axes[0]
     line_styles = ["-", "--"]
 
     for idx, (path, raw, state, map_counts, effective) in enumerate(series):
         x_values = list(range(1, len(raw) + 1))
         plot_feature_series(
-            ax,
+            feature_ax,
             x_values,
             raw,
             state,
@@ -192,11 +279,21 @@ def main() -> None:
             LOG_COLORS[idx % len(LOG_COLORS)],
         )
 
-    ax.set_xlabel("Frame index")
-    ax.set_ylabel("Feature count")
-    ax.set_title(args.title)
-    ax.grid(True, linestyle=":", linewidth=0.8, alpha=0.6)
-    ax.legend(ncol=2)
+    feature_ax.set_xlabel("Record index")
+    feature_ax.set_ylabel("Feature count")
+    feature_ax.set_title(args.title)
+    feature_ax.grid(True, linestyle=":", linewidth=0.8, alpha=0.6)
+    feature_ax.legend(ncol=2)
+
+    if timing_metrics:
+        timing_ax = axes[1]
+        for idx, (path, timing_values) in enumerate(timing_series):
+            plot_timing_series(timing_ax, timing_values, timing_metrics, log_label(path), line_styles[idx])
+        timing_ax.set_xlabel("Record index")
+        timing_ax.set_ylabel("Time (ms)")
+        timing_ax.set_title("LIO timing")
+        timing_ax.grid(True, linestyle=":", linewidth=0.8, alpha=0.6)
+        timing_ax.legend(ncol=2)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
