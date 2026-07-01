@@ -5,6 +5,7 @@
 
 #include <Eigen/Eigenvalues>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -16,6 +17,7 @@ double WallTime()
     using clock = std::chrono::steady_clock;
     return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
 }
+
 } // namespace
 
 int VoxelMapManager::plane_num_ = 0;
@@ -92,12 +94,15 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
     }
 
     pv_list_.assign(feats_down_size_, pointWithVar());
+    ensureResidualSearchCache(static_cast<size_t>(feats_down_size_));
+    clearResidualSearchCache();
 
     int rematch_num = 0;
     M6D H_T_H = M6D::Zero();
 
     bool EKF_stop_flg = false;
     int iterCount = 0;
+    ResidualCacheStats residual_cache_stats_total;
     for (iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
     {
         double total_residual = 0.0;
@@ -122,9 +127,16 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
         ptpl_list_.clear();
 
         const double t_build_start = WallTime();
-        BuildResidualList(pv_list_, ptpl_list_);
+        ResidualCacheStats cache_stats;
+        BuildResidualList(pv_list_, ptpl_list_, iterCount > 0, &cache_stats);
         const double t_build_end = WallTime();
         build_residual_time += (t_build_end - t_build_start) * 1000.0;
+        residual_cache_stats_total.hit += cache_stats.hit;
+        residual_cache_stats_total.miss += cache_stats.miss;
+        residual_cache_stats_total.outside += cache_stats.outside;
+        residual_cache_stats_total.match_failed += cache_stats.match_failed;
+        residual_cache_stats_total.refreshed += cache_stats.refreshed;
+        residual_cache_stats_total.invalidated += cache_stats.invalidated;
 
         for (const auto& ptpl : ptpl_list_) { total_residual += std::fabs(ptpl.dis_to_plane_); }
         effct_feat_num_ = static_cast<int>(ptpl_list_.size());
@@ -199,6 +211,14 @@ void VoxelMapManager::StateEstimation(LioState& state_propagat, V3D& kappa_r, V3
 
     const double t_state_esti_end = WallTime();
     ekf_time = (t_state_esti_end - t_state_esti_start) * 1000.0 - build_residual_time;
+    const int residual_cache_total = residual_cache_stats_total.hit + residual_cache_stats_total.miss;
+    if (residual_cache_total > 0)
+    {
+        const double hit_rate = 100.0 * static_cast<double>(residual_cache_stats_total.hit) / static_cast<double>(residual_cache_total);
+        logd("[ LIO ] residual search cache total: hit {}, miss {}, outside {}, match_failed {}, refreshed {}, invalidated {}, hit_rate {:.1f}%",
+             residual_cache_stats_total.hit, residual_cache_stats_total.miss, residual_cache_stats_total.outside,
+             residual_cache_stats_total.match_failed, residual_cache_stats_total.refreshed, residual_cache_stats_total.invalidated, hit_rate);
+    }
     logi("[ StateEstimation ] iter count {}, build residual time {:.4f} ms, ekf time {:.4f} ms",
         iterCount + 1, build_residual_time, ekf_time);
 }
@@ -277,20 +297,21 @@ void VoxelMapManager::BuildVoxelMap(const pointWithVarList& input_points)
         auto iter = voxel_map_.find(position);
         if (iter != voxel_map_.end())
         {
-            voxel_map_[position]->temp_points_.push_back(p_v);
-            voxel_map_[position]->new_points_++;
+            VoxelOctoTree* octo_tree = iter->second;
+            octo_tree->temp_points_.push_back(p_v);
+            octo_tree->new_points_++;
         }
         else
         {
             VoxelOctoTree* octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
-            voxel_map_[position] = octo_tree;
-            voxel_map_[position]->quater_length_ = voxel_size / 4;
-            voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
-            voxel_map_[position]->voxel_center_[1] = (0.5 + position.y) * voxel_size;
-            voxel_map_[position]->voxel_center_[2] = (0.5 + position.z) * voxel_size;
-            voxel_map_[position]->temp_points_.push_back(p_v);
-            voxel_map_[position]->new_points_++;
-            voxel_map_[position]->layer_init_num_ = layer_init_num;
+            voxel_map_.emplace(position, octo_tree);
+            octo_tree->quater_length_ = voxel_size / 4;
+            octo_tree->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+            octo_tree->voxel_center_[1] = (0.5 + position.y) * voxel_size;
+            octo_tree->voxel_center_[2] = (0.5 + position.z) * voxel_size;
+            octo_tree->temp_points_.push_back(p_v);
+            octo_tree->new_points_++;
+            octo_tree->layer_init_num_ = layer_init_num;
         }
     }
     for (auto& iter : voxel_map_) { iter.second->init_octo_tree(); }
@@ -304,6 +325,7 @@ void VoxelMapManager::UpdateVoxelMap(const pointWithVarList& input_points)
     const int max_points_num = config_setting_.max_points_num_;
     const std::vector<int> layer_init_num = config_setting_.layer_init_num_;
     const double inv_voxel_size = 1.0 / voxel_size;
+
     for (const auto& p_v : input_points)
     {
         int64_t loc_xyz[3];
@@ -315,32 +337,104 @@ void VoxelMapManager::UpdateVoxelMap(const pointWithVarList& input_points)
         auto iter = voxel_map_.find(position);
         if (iter != voxel_map_.end())
         {
-            voxel_map_[position]->UpdateOctoTree(p_v);
+            iter->second->UpdateOctoTree(p_v);
         }
         else
         {
             VoxelOctoTree* octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
-            voxel_map_[position] = octo_tree;
-            voxel_map_[position]->layer_init_num_ = layer_init_num;
-            voxel_map_[position]->quater_length_ = voxel_size / 4;
-            voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
-            voxel_map_[position]->voxel_center_[1] = (0.5 + position.y) * voxel_size;
-            voxel_map_[position]->voxel_center_[2] = (0.5 + position.z) * voxel_size;
-            voxel_map_[position]->UpdateOctoTree(p_v);
+            voxel_map_.emplace(position, octo_tree);
+            octo_tree->layer_init_num_ = layer_init_num;
+            octo_tree->quater_length_ = voxel_size / 4;
+            octo_tree->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+            octo_tree->voxel_center_[1] = (0.5 + position.y) * voxel_size;
+            octo_tree->voxel_center_[2] = (0.5 + position.z) * voxel_size;
+            octo_tree->UpdateOctoTree(p_v);
         }
     }
 }
 
-void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list)
+void VoxelMapManager::ensureResidualSearchCache(size_t size)
+{
+    if (residual_search_cache_.size() != size)
+    {
+        residual_search_cache_.assign(size, ResidualSearchCache());
+    }
+}
+
+void VoxelMapManager::clearResidualSearchCache()
+{
+    for (auto& cache : residual_search_cache_)
+    {
+        cache = ResidualSearchCache();
+    }
+}
+
+bool VoxelMapManager::isPointInsideOcto(const VoxelOctoTree* octo, const V3D& point_world) const
+{
+    if (octo == nullptr) { return false; }
+
+    const double half_length = 2.0 * static_cast<double>(octo->quater_length_);
+    const double eps = std::max(1e-6, half_length * 1e-6);
+    return point_world[0] >= octo->voxel_center_[0] - half_length - eps
+        && point_world[0] <= octo->voxel_center_[0] + half_length + eps
+        && point_world[1] >= octo->voxel_center_[1] - half_length - eps
+        && point_world[1] <= octo->voxel_center_[1] + half_length + eps
+        && point_world[2] >= octo->voxel_center_[2] - half_length - eps
+        && point_world[2] <= octo->voxel_center_[2] + half_length + eps;
+}
+
+bool VoxelMapManager::buildResidualFromSearchEntry(pointWithVar& pv, const VoxelOctoTree* start_octo, PointToPlane& single_ptpl)
+{
+    if (start_octo == nullptr) { return false; }
+
+    const VoxelOctoTree* matched_octo = start_octo->find_correspond(pv.point_world);
+    if (matched_octo == nullptr) { return false; }
+
+    bool is_sucess = false;
+    double prob = 0.0;
+    build_single_residual(pv, matched_octo, matched_octo->layer_, is_sucess, prob, single_ptpl);
+    return is_sucess;
+}
+
+void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list, bool use_cache,
+                                        ResidualCacheStats* cache_stats)
 {
     const double voxel_size = config_setting_.max_voxel_size_;
     const double inv_voxel_size = 1.0 / voxel_size;
     ptpl_list.clear();
     ptpl_list.reserve(pv_list.size());
+    if (residual_search_cache_.size() != pv_list.size())
+    {
+        ensureResidualSearchCache(pv_list.size());
+    }
 
     for (size_t i = 0; i < pv_list.size(); i++)
     {
         pointWithVar& pv = pv_list[i];
+        PointToPlane single_ptpl;
+        if (use_cache)
+        {
+            ResidualSearchCache& cache = residual_search_cache_[i];
+            if (cache.valid && cache.octo != nullptr)
+            {
+                if (isPointInsideOcto(cache.octo, pv.point_world))
+                {
+                    if (buildResidualFromSearchEntry(pv, cache.octo, single_ptpl))
+                    {
+                        if (cache_stats) { cache_stats->hit++; }
+                        ptpl_list.push_back(single_ptpl);
+                        continue;
+                    }
+                    if (cache_stats) { cache_stats->match_failed++; }
+                }
+                else
+                {
+                    if (cache_stats) { cache_stats->outside++; }
+                }
+            }
+            if (cache_stats) { cache_stats->miss++; }
+        }
+
         int64_t loc_xyz[3];
         for (int j = 0; j < 3; j++)
         {
@@ -351,9 +445,10 @@ void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneL
         if (iter != voxel_map_.end())
         {
             VoxelOctoTree* current_octo = iter->second;
-            PointToPlane single_ptpl;
             bool is_sucess = false;
             double prob = 0;
+            VOXEL_LOC matched_position = position;
+            const VoxelOctoTree* matched_octo = current_octo;
             build_single_residual(pv, current_octo, 0, is_sucess, prob, single_ptpl);
             if (!is_sucess)
             {
@@ -365,12 +460,34 @@ void VoxelMapManager::BuildResidualList(pointWithVarList& pv_list, PointToPlaneL
                 if (pv.point_world[2] > (current_octo->voxel_center_[2] + current_octo->quater_length_)) { near_position.z = near_position.z + 1; }
                 else if (pv.point_world[2] < (current_octo->voxel_center_[2] - current_octo->quater_length_)) { near_position.z = near_position.z - 1; }
                 auto iter_near = voxel_map_.find(near_position);
-                if (iter_near != voxel_map_.end()) { build_single_residual(pv, iter_near->second, 0, is_sucess, prob, single_ptpl); }
+                if (iter_near != voxel_map_.end())
+                {
+                    matched_position = near_position;
+                    matched_octo = iter_near->second;
+                    build_single_residual(pv, iter_near->second, 0, is_sucess, prob, single_ptpl);
+                }
             }
             if (is_sucess)
             {
+                ResidualSearchCache& cache = residual_search_cache_[i];
+                cache.octo = matched_octo;
+                cache.root_position = matched_position;
+                cache.valid = matched_octo != nullptr;
+                if (cache_stats) { cache_stats->refreshed++; }
                 ptpl_list.push_back(single_ptpl);
             }
+            else
+            {
+                ResidualSearchCache& cache = residual_search_cache_[i];
+                if (cache.valid && cache_stats) { cache_stats->invalidated++; }
+                cache = ResidualSearchCache();
+            }
+        }
+        else
+        {
+            ResidualSearchCache& cache = residual_search_cache_[i];
+            if (cache.valid && cache_stats) { cache_stats->invalidated++; }
+            cache = ResidualSearchCache();
         }
     }
 }

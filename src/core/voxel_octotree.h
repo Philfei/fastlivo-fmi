@@ -26,7 +26,7 @@ public:
     void cut_octo_tree();
     void UpdateOctoTree(const pointWithVar& pv);
 
-    VoxelOctoTree* find_correspond(V3D pw);
+    const VoxelOctoTree* find_correspond(V3D pw) const;
 
 public:
     pointWithVarList temp_points_;

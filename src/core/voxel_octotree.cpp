@@ -327,7 +327,7 @@ void VoxelOctoTree::UpdateOctoTree(const pointWithVar& pv)
     }
 }
 
-VoxelOctoTree* VoxelOctoTree::find_correspond(V3D pw)
+const VoxelOctoTree* VoxelOctoTree::find_correspond(V3D pw) const
 {
     if (!init_octo_ || plane_ptr_->is_plane_ || (layer_ >= max_layer_)) { return this; }
 

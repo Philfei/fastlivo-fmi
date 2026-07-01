@@ -142,8 +142,8 @@ AppOptions parseArgs(int argc, char** argv)
 
 void initializeLogger(const LioConfig& config)
 {
-    // constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::INF;
-    constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::DBG;
+    constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::INF;
+    // constexpr fmtlog::LogLevel log_level = fmtlog::LogLevel::DBG;
     LogSys::startSysLog(config.log_save_path, log_level);
 }
 

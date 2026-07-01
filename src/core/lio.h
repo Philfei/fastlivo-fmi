@@ -66,7 +66,7 @@ private:
 
     inline void saveState();
 
-    // inline void saveCov();
+    inline void saveCov();
 
     inline void saveConditionNum();
 
@@ -146,7 +146,7 @@ private:
     std::ofstream traj_ofs_;
     std::ofstream state_ofs_;
     // // for temp debug
-    // std::ofstream cov_ofs_;
+    std::ofstream cov_ofs_;
     std::ofstream cond_ofs_;
     V3D kappa_r_;
     V3D kappa_t_;

@@ -191,13 +191,13 @@ Odom::Odom(const LioConfig& config) : config_(config)
         state_ofs_ << "# timestamp qx qy qz qw px py pz vx vy vz bg_x bg_y bg_z ba_x ba_y ba_z gx gy gz" << std::endl;
     }
 
-    // std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
-    // cov_ofs_.open(cov_save_path, std::ios::out);
-    // if (!cov_ofs_.is_open())
-    // {
-    //     logw("Failed to open covariance file: {}", cov_save_path);
-    // }
-    // cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
+    std::string cov_save_path = LogSys::getFilePath(config.log_save_path) + "cov.txt";
+    cov_ofs_.open(cov_save_path, std::ios::out);
+    if (!cov_ofs_.is_open())
+    {
+        logw("Failed to open covariance file: {}", cov_save_path);
+    }
+    cov_ofs_ << "# timestamp R_x R_y R_z t_x t_y t_z v_x v_y v_z bg_x bg_y bg_z ba_x ba_y ba_z g_x g_y g_z" << std::endl;
 
     if (config.save_condation_num_en)
     {
@@ -221,7 +221,7 @@ Odom::~Odom()
     clearVoxelMap();
     if (traj_ofs_.is_open()) { traj_ofs_.close(); }
     if (state_ofs_.is_open()) { state_ofs_.close(); }
-    // if (cov_ofs_.is_open()) { cov_ofs_.close(); }
+    if (cov_ofs_.is_open()) { cov_ofs_.close(); }
     if (cond_ofs_.is_open()) { cond_ofs_.close(); }
 }
 
@@ -266,7 +266,7 @@ void Odom::update(SyncLidarImuData& data)
     logi("State estimation and mapping total time: {:.3f} ms", (t2 - t1) * 1000);
     logi("Frontend total time: {:.3f} ms\n", (t2 - t0) * 1000);
     saveTrajectory();
-    // saveCov();
+    saveCov();
     if (state_ofs_.is_open())
     {
         saveState();
@@ -664,25 +664,25 @@ void Odom::saveState()
                 << state_.gravity[0] << " " << state_.gravity[1] << " " << state_.gravity[2] << std::endl;
 }
 
-// void Odom::saveCov()
-// {
-//     if (!cov_ofs_.is_open()) { return; }
-//     const auto& cov = state_.cov;
-//     const V3D R_cov = cov.block<3, 3>(0, 0).diagonal();
-//     const V3D t_cov = cov.block<3, 3>(3, 3).diagonal();
-//     const V3D v_cov = cov.block<3 ,3>(6, 6).diagonal();
-//     const V3D bg_cov = cov.block<3, 3>(9, 9).diagonal();
-//     const V3D ba_cov = cov.block<3 ,3>(12, 12).diagonal();
-//     const V3D g_cov = cov.block<3, 3>(15, 15).diagonal();
-//     cov_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ 
-//               << std::scientific << std::setprecision(4) << " "
-//               << R_cov[0] << " " << R_cov[1] << " " << R_cov[2] << " "
-//               << t_cov[0] << " " << t_cov[1] << " " << t_cov[2] << " "
-//               << v_cov[0] << " " << v_cov[1] << " " << v_cov[2] << " "
-//               << bg_cov[0] << " " << bg_cov[1] << " " << bg_cov[2] << " "
-//               << ba_cov[0] << " " << ba_cov[1] << " " << ba_cov[2] << " "
-//               << g_cov[0] << " " << g_cov[1] << " " << g_cov[2] << std::endl;
-// }
+void Odom::saveCov()
+{
+    if (!cov_ofs_.is_open()) { return; }
+    const auto& cov = state_.cov;
+    const V3D R_cov = cov.block<3, 3>(0, 0).diagonal();
+    const V3D t_cov = cov.block<3, 3>(3, 3).diagonal();
+    const V3D v_cov = cov.block<3 ,3>(6, 6).diagonal();
+    const V3D bg_cov = cov.block<3, 3>(9, 9).diagonal();
+    const V3D ba_cov = cov.block<3 ,3>(12, 12).diagonal();
+    const V3D g_cov = cov.block<3, 3>(15, 15).diagonal();
+    cov_ofs_ << std::fixed << std::setprecision(6) << last_lio_update_time_ 
+              << std::scientific << std::setprecision(4) << " "
+              << R_cov[0] << " " << R_cov[1] << " " << R_cov[2] << " "
+              << t_cov[0] << " " << t_cov[1] << " " << t_cov[2] << " "
+              << v_cov[0] << " " << v_cov[1] << " " << v_cov[2] << " "
+              << bg_cov[0] << " " << bg_cov[1] << " " << bg_cov[2] << " "
+              << ba_cov[0] << " " << ba_cov[1] << " " << ba_cov[2] << " "
+              << g_cov[0] << " " << g_cov[1] << " " << g_cov[2] << std::endl;
+}
 
 void Odom::saveConditionNum()
 {

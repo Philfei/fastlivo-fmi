@@ -57,12 +57,6 @@ extrin_calib:
             0.0055674, 0.9999194, 0.011408,
             -0.3435827, 0.0126265, -0.9390375]
 
-  # transform from mid360 lidar to im19 in A13, computed from cad, add perturbation
-  # extrinT: [0.02603, -0.001666, 0.03297]
-  # extrinR: [-0.9359394, 0.0083536, 0.3520621,
-  #            0.0058667, 0.9999497, -0.0081302,
-  #           -0.3521123, -0.0055439, -0.9359413]
-
 preprocess:
   point_filter_num: 1
   filter_size_surf: 0.2
@@ -87,6 +81,13 @@ imu:
   gyr_cov: 7.615435495e-8
   b_acc_cov: 4.3218e-8
   b_gyr_cov: 1.880354443e-11
+
+  # 用友西区 11 号楼和体育馆测试中表现更好的参数
+  imu_int_frame: 30
+  acc_cov: 1.7361e-4
+  gyr_cov: 7.615435495e-6
+  b_acc_cov: 4.3218e-6
+  b_gyr_cov: 1.880354443e-8
 
   # imu_int_frame: 30
   # acc_cov: 6.944444444e-7
@@ -113,7 +114,7 @@ local_map:
 save:
   traj_save_path: "./logs/traj.txt"
   log_save_path: "./logs/"
-  pcd_save_en: true
+  pcd_save_en: false
   pcd_save_path: "./logs/pcd/"
   pcd_save_all_frame: false
   save_state_en: true

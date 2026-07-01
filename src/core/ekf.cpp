@@ -25,17 +25,21 @@ EKF::UpdateResult EKF::solveUpdate(const M6D& HTH, const VD(6)& HTz, const VD(DI
 {
     UpdateResult result;
 
-    MD(DIM_STATE, DIM_STATE) system = cov_.inverse();
+    const MD(DIM_STATE, DIM_STATE) identity = MD(DIM_STATE, DIM_STATE)::Identity();
+    MD(DIM_STATE, DIM_STATE) system = cov_.ldlt().solve(identity);
     system.block<6, 6>(0, 0) += HTH;
 
-    const MD(DIM_STATE, DIM_STATE) K_1 = system.inverse();
-    result.gain_projection.block<DIM_STATE, 6>(0, 0) = K_1.block<DIM_STATE, 6>(0, 0) * HTH;
+    Eigen::Matrix<double, DIM_STATE, 6> system_rhs = Eigen::Matrix<double, DIM_STATE, 6>::Zero();
+    system_rhs.block<6, 6>(0, 0).setIdentity();
+    const Eigen::Matrix<double, DIM_STATE, 6> K_1_first6 = system.ldlt().solve(system_rhs);
+
+    result.gain_projection.block<DIM_STATE, 6>(0, 0) = K_1_first6 * HTH;
     result.solution =
-        K_1.block<DIM_STATE, 6>(0, 0) * HTz
+        K_1_first6 * HTz
         + state_delta
         - result.gain_projection.block<DIM_STATE, 6>(0, 0) * state_delta.block<6, 1>(0, 0);
     result.posterior_cov =
-        (MD(DIM_STATE, DIM_STATE)::Identity() - result.gain_projection) * cov_;
+        (identity - result.gain_projection) * cov_;
 
     return result;
 }

@@ -34,10 +34,33 @@ public:
 
     void UpdateVoxelMap(const pointWithVarList& input_points);
 
-    void BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list);
+    struct ResidualSearchCache
+    {
+        const VoxelOctoTree* octo{nullptr};
+        VOXEL_LOC root_position{};
+        bool valid{false};
+    };
+
+    struct ResidualCacheStats
+    {
+        int hit{0};
+        int miss{0};
+        int outside{0};
+        int match_failed{0};
+        int refreshed{0};
+        int invalidated{0};
+    };
+
+    void BuildResidualList(pointWithVarList& pv_list, PointToPlaneList& ptpl_list, bool use_cache = false,
+                           ResidualCacheStats* cache_stats = nullptr);
 
     void build_single_residual(pointWithVar& pv, const VoxelOctoTree* current_octo, const int current_layer, bool& is_success, double& prob,
                                PointToPlane& single_ptpl);
+
+    void ensureResidualSearchCache(size_t size);
+    void clearResidualSearchCache();
+    bool isPointInsideOcto(const VoxelOctoTree* octo, const V3D& point_world) const;
+    bool buildResidualFromSearchEntry(pointWithVar& pv, const VoxelOctoTree* start_octo, PointToPlane& single_ptpl);
 
     void DgenerateAnalysis(const M6D& HTH, V3D& kappa_r, V3D& kappa_t);
 
@@ -72,6 +95,7 @@ public:
     std::vector<M3D, Eigen::aligned_allocator<M3D>> imu_cov_list_;
     pointWithVarList pv_list_;
     PointToPlaneList ptpl_list_;
+    std::vector<ResidualSearchCache> residual_search_cache_;
     EKF* ekf_{nullptr};
 
     static int plane_num_;
